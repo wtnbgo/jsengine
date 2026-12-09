@@ -25,6 +25,7 @@ void gpu2d_bind(JSContext *ctx);              // global `gpu` を登録
 void gpu2d_begin_frame();                     // 画面用オフスクリーンへのパスを開く (JS render() の前)
 void gpu2d_end_frame();                       // パスを閉じて送り、 画面へ出す (JS render() の後)
 bool gpu2d_capture(const std::string &path);  // 直近の画面を PNG に保存 (captureScreen)
+void gpu2d_flush();                           // 積んである描画を送る (テクスチャを書き換える・手放す前)
 
 TVPGpu::Device *gpu2d_device();               // 未初期化なら nullptr
 TVPGpu::Mesh2DRenderer *gpu2d_mesh();         // テクスチャの作成・更新に使う

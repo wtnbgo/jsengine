@@ -14,6 +14,10 @@
 //   GpuTexture: width / height / update(data [, x, y, w, h]) / release()
 //       data は R,G,B,A (α は掛けていない) の ArrayBuffer / TypedArray。 内部では α を掛けて持つ
 //   gpu.backend                             SDL_GPU のドライバ名 ("vulkan" / "direct3d12" / ...)
+//   gpu.stats                               直前のフレームの { drawCalls, quads }
+//
+// 描画はまとめて送る: 続けて同じテクスチャ・合成で描く四角形は 1 回の描画になる。
+// テクスチャの更新・切り抜きの変更・フレームの終わりで積んだ分を送る。
 //
 // テクスチャは全部 α を掛け済み (premultiplied) で持ち、 PREMULTIPLIED で合成する。
 // Canvas2D (ThorVG の ARGB8888) も premultiplied なので、 そのまま同じ扱いになる。
@@ -50,6 +54,15 @@ struct Gpu2DState {
     float matrix[6] = { 1, 0, 0, 1, 0, 0 };
     bool clip = false;
     Rect clipRect = { 0, 0, 0, 0 };
+
+    // まとめ描画: 続けて同じテクスチャ・合成で描く四角形は 1 項目にまとめ、
+    // テクスチャの更新・切り抜きの変更・フレームの終わりで一度に送る
+    std::vector<float> pos, uv;
+    std::vector<uint32_t> col, idx;
+    std::vector<kzgpu_mesh2d_item> items;
+    std::vector<void*> temps;        // 描いたら捨てるテクスチャ (Image などをその場で作ったもの)
+    uint32_t drawCalls = 0, quads = 0;           // 今のフレーム
+    uint32_t lastDrawCalls = 0, lastQuads = 0;   // 直前のフレーム
 };
 Gpu2DState *g = nullptr;
 
@@ -60,8 +73,10 @@ struct GpuTex {
     uint32_t w = 0, h = 0;
 };
 
+void flush_batch();
 void tex_release(GpuTex *t) {
     if (t && t->tex) {
+        flush_batch();
         if (g && g->mesh) g->mesh->ReleaseTexture(t->tex);
         t->tex = nullptr;
     }
@@ -119,39 +134,75 @@ bool ensure_screen() {
 }
 
 // ------------------------------------------------------------
-// 描画の下請け: 4 頂点の四角形を 1 項目で描く
+// まとめ描画
 // ------------------------------------------------------------
+const uint32_t kMaxBatchQuads = 16384;
+
+void flush_batch() {
+    if (!g) return;
+    if (!g->items.empty() && g->inFrame && g->mesh) {
+        kzgpu_mesh2d_batch b = {};
+        b.size = sizeof(b); b.itemSize = sizeof(kzgpu_mesh2d_item);
+        b.matrix[0] = 1; b.matrix[3] = 1;    // 行列は頂点に掛け済み
+        b.opacity = 1.0f;                    // 不透明度は頂点色に入れ済み
+        b.positions = g->pos.data(); b.texCoords = g->uv.data(); b.colors = g->col.data();
+        b.vertexCount = (uint32_t)(g->pos.size() / 2);
+        b.indices = g->idx.data(); b.indexCount = (uint32_t)g->idx.size();
+        b.items = g->items.data(); b.itemCount = (uint32_t)g->items.size();
+
+        DrawTarget tg;
+        tg.target = g->screen.get();
+        tg.width = g->sw; tg.height = g->sh;
+        tg.depthStencil = g->screenDS.get();
+        tg.clip = g->clip;
+        tg.clipRect = g->clipRect;
+        g->mesh->Draw(tg, b);
+        g->drawCalls += g->mesh->LastDrawn();
+    }
+    g->pos.clear(); g->uv.clear(); g->col.clear(); g->idx.clear(); g->items.clear();
+    if (g->mesh) for (void *t : g->temps) g->mesh->ReleaseTexture(t);
+    g->temps.clear();
+}
+
+// 四角形を積む。 color はメモリ上 R,G,B,A で、 α を掛け済み (PREMULTIPLIED で合成する)
 void draw_quad(void *tex, float dx, float dy, float dw, float dh,
                float u0, float v0, float u1, float v1,
-               uint32_t color, uint32_t blend, float opacity) {
+               uint32_t color, uint32_t blend) {
     if (!g || !g->inFrame || !g->mesh) return;
-    const float pos[8] = { dx, dy, dx + dw, dy, dx, dy + dh, dx + dw, dy + dh };
-    const float uv[8]  = { u0, v0, u1, v0, u0, v1, u1, v1 };
-    const uint32_t col[4] = { color, color, color, color };
-    static const uint32_t idx[6] = { 0, 1, 2, 2, 1, 3 };
+    if (g->quads && (g->pos.size() / 8) >= kMaxBatchQuads) flush_batch();
+    const float *m = g->matrix;
+    const float xs[4] = { dx, dx + dw, dx, dx + dw }, ys[4] = { dy, dy, dy + dh, dy + dh };
+    const float us[4] = { u0, u1, u0, u1 }, vs[4] = { v0, v0, v1, v1 };
+    const uint32_t base = (uint32_t)(g->pos.size() / 2);
+    for (int k = 0; k < 4; k++) {
+        g->pos.push_back(m[0] * xs[k] + m[2] * ys[k] + m[4]);
+        g->pos.push_back(m[1] * xs[k] + m[3] * ys[k] + m[5]);
+        g->uv.push_back(us[k]); g->uv.push_back(vs[k]);
+        g->col.push_back(color);
+    }
+    const uint32_t q[6] = { base, base + 1, base + 2, base + 2, base + 1, base + 3 };
+    const uint32_t first = (uint32_t)g->idx.size();
+    g->idx.insert(g->idx.end(), q, q + 6);
+    if (!g->items.empty() && g->items.back().texture == tex && g->items.back().blend == blend) {
+        g->items.back().indexCount += 6;
+    } else {
+        kzgpu_mesh2d_item it = {};
+        it.type = KZGPU_MESH2D_ITEM_DRAW;
+        it.texture = tex;
+        it.blend = blend;
+        it.colorScale = 1.0f;
+        it.firstIndex = first;
+        it.indexCount = 6;
+        g->items.push_back(it);
+    }
+    g->quads++;
+}
 
-    kzgpu_mesh2d_item it = {};
-    it.type = KZGPU_MESH2D_ITEM_DRAW;
-    it.texture = tex;
-    it.blend = blend;
-    it.colorScale = 1.0f;
-    it.indexCount = 6;
-
-    kzgpu_mesh2d_batch b = {};
-    b.size = sizeof(b); b.itemSize = sizeof(it);
-    memcpy(b.matrix, g->matrix, sizeof(b.matrix));
-    b.opacity = opacity;
-    b.positions = pos; b.texCoords = uv; b.colors = col; b.vertexCount = 4;
-    b.indices = idx; b.indexCount = 6;
-    b.items = &it; b.itemCount = 1;
-
-    DrawTarget tg;
-    tg.target = g->screen.get();
-    tg.width = g->sw; tg.height = g->sh;
-    tg.depthStencil = g->screenDS.get();
-    tg.clip = g->clip;
-    tg.clipRect = g->clipRect;
-    g->mesh->Draw(tg, b);
+// 不透明度 o の白 (α 掛け済み)
+uint32_t opacity_color(double o) {
+    o = o < 0 ? 0 : o > 1 ? 1 : o;
+    uint32_t v = (uint32_t)std::lround(o * 255.0);
+    return v | (v << 8) | (v << 16) | (v << 24);
 }
 
 uint32_t parse_blend(JSContext *ctx, JSValueConst opts, uint32_t def) {
@@ -203,6 +254,7 @@ uint32_t parse_color(JSContext *ctx, JSValueConst v) {
 // RGBA (straight) を premultiplied にして送る
 bool upload_straight_rgba(void *tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t *src, size_t len) {
     if (!g || !g->mesh || !tex || len < (size_t)w * h * 4) return false;
+    flush_batch();   // 積んである描画が書き換え前の中身で描かれるように
     std::vector<uint8_t> buf((size_t)w * h * 4);
     for (size_t i = 0, n = (size_t)w * h; i < n; i++) {
         const uint8_t *s = src + i * 4;
@@ -269,6 +321,9 @@ JSValue js_clear(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
     double c[4] = { 0, 0, 0, 1 };
     for (int i = 0; i < 4 && i < argc; i++) JS_ToFloat64(ctx, &c[i], argv[i]);
     const float f[4] = { (float)c[0], (float)c[1], (float)c[2], (float)c[3] };
+    // 積んである描画は塗りつぶしで消えるので捨てる
+    g->pos.clear(); g->uv.clear(); g->col.clear(); g->idx.clear(); g->items.clear();
+    flush_batch();
     g->dev->ClearColor(f);
     return JS_UNDEFINED;
 }
@@ -278,9 +333,12 @@ JSValue js_fillRect(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) 
     double r[4];
     for (int i = 0; i < 4; i++) JS_ToFloat64(ctx, &r[i], argv[i]);
     uint32_t col = argc > 4 ? parse_color(ctx, argv[4]) : 0xFFFFFFFFu;
-    // 白テクスチャ × 頂点色 (α は掛けていない) → 通常合成
+    // 白テクスチャ × 頂点色。 α を掛けてテクスチャと同じ PREMULTIPLIED で合成する
+    uint32_t a = col >> 24;
+    auto mul = [a](uint32_t c) { return (c * a + 127) / 255; };
+    col = mul(col & 0xFF) | (mul((col >> 8) & 0xFF) << 8) | (mul((col >> 16) & 0xFF) << 16) | (a << 24);
     draw_quad(nullptr, (float)r[0], (float)r[1], (float)r[2], (float)r[3], 0, 0, 1, 1,
-              col, KZGPU_MESH2D_BLEND_ALPHA, 1.0f);
+              col, KZGPU_MESH2D_BLEND_PREMULTIPLIED);
     return JS_UNDEFINED;
 }
 
@@ -316,11 +374,12 @@ JSValue js_drawTexture(JSContext *ctx, JSValueConst, int argc, JSValueConst *arg
         opacity = get_num(ctx, o, "opacity", 1);
         blend = parse_blend(ctx, o, blend);
     }
-    // 乗算・スクリーンは α を掛けた色を前提にしているので、 掛け済みテクスチャならそのまま使える
+    // 乗算・スクリーンは α を掛けた色を前提にしているので、 掛け済みテクスチャならそのまま使える。
+    // 不透明度は頂点色 (o,o,o,o) で掛ける (掛け済みの色は rgb ごと縮める)
     draw_quad(tex, (float)dx, (float)dy, (float)dw, (float)dh,
               (float)(sx / tw), (float)(sy / th), (float)((sx + sw) / tw), (float)((sy + sh) / th),
-              0xFFFFFFFFu, blend, (float)opacity);
-    if (temp) g->mesh->ReleaseTexture(temp);
+              opacity_color(opacity), blend);
+    if (temp) g->temps.push_back(temp);
     return JS_UNDEFINED;
 }
 
@@ -339,12 +398,16 @@ JSValue js_setClipRect(JSContext *ctx, JSValueConst, int argc, JSValueConst *arg
     if (!g || argc < 4) return JS_UNDEFINED;
     int32_t r[4];
     for (int i = 0; i < 4; i++) JS_ToInt32(ctx, &r[i], argv[i]);
+    Rect nr = { r[0], r[1], r[2] < 0 ? 0 : r[2], r[3] < 0 ? 0 : r[3] };
+    if (g->clip && nr.x == g->clipRect.x && nr.y == g->clipRect.y && nr.w == g->clipRect.w && nr.h == g->clipRect.h)
+        return JS_UNDEFINED;
+    flush_batch();
     g->clip = true;
-    g->clipRect = { r[0], r[1], r[2] < 0 ? 0 : r[2], r[3] < 0 ? 0 : r[3] };
+    g->clipRect = nr;
     return JS_UNDEFINED;
 }
 JSValue js_clearClipRect(JSContext *, JSValueConst, int, JSValueConst *) {
-    if (g) g->clip = false;
+    if (g && g->clip) { flush_batch(); g->clip = false; }
     return JS_UNDEFINED;
 }
 
@@ -398,6 +461,14 @@ JSValue js_get_height(JSContext *ctx, JSValueConst, int, JSValueConst *) {
     int w = 0, h = 0;
     if (g) SDL_GetWindowSizeInPixels(g->window, &w, &h);
     return JS_NewInt32(ctx, h);
+}
+
+// 直前のフレームの描画数 (まとめ描画の効き具合を見る)
+JSValue js_get_stats(JSContext *ctx, JSValueConst, int, JSValueConst *) {
+    JSValue o = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, o, "drawCalls", JS_NewUint32(ctx, g ? g->lastDrawCalls : 0));
+    JS_SetPropertyStr(ctx, o, "quads", JS_NewUint32(ctx, g ? g->lastQuads : 0));
+    return o;
 }
 
 // GpuTexture
@@ -459,6 +530,8 @@ bool gpu2d_init(SDL_Window *window) {
 
 void gpu2d_uninit() {
     if (!g) return;
+    if (g->mesh) for (void *t : g->temps) g->mesh->ReleaseTexture(t);
+    g->temps.clear();
     g->mesh.reset();
     destroy_screen();
     if (g->dev) g->dev->Submit();
@@ -483,6 +556,7 @@ void gpu2d_bind(JSContext *ctx) {
     JSValue gpu = JS_NewObject(ctx);
     def_getter(ctx, gpu, "width", js_get_width);
     def_getter(ctx, gpu, "height", js_get_height);
+    def_getter(ctx, gpu, "stats", js_get_stats);
     const char *drv = (g && g->dev) ? SDL_GetGPUDeviceDriver((SDL_GPUDevice*)g->dev->NativeHandle()) : nullptr;
     JS_SetPropertyStr(ctx, gpu, "backend", JS_NewString(ctx, drv ? drv : ""));
     JS_SetPropertyStr(ctx, gpu, "clear", JS_NewCFunction(ctx, js_clear, "clear", 4));
@@ -508,14 +582,18 @@ void gpu2d_begin_frame() {
     g->dev->SetViewport({ 0, 0, (int32_t)g->sw, (int32_t)g->sh });
     js_resetMatrix(nullptr, JS_UNDEFINED, 0, nullptr);
     g->clip = false;
+    g->drawCalls = g->quads = 0;
     g->inFrame = true;
 }
 
 void gpu2d_end_frame() {
     if (!g) return;
     if (g->inFrame) {
+        flush_batch();
         g->dev->EndPass();
         g->inFrame = false;
+        g->lastDrawCalls = g->drawCalls;
+        g->lastQuads = g->quads;
     }
     // kzgpu の描画を先に送ってから SDL_Renderer で画面へ出す (同じデバイス・同じキュー)
     g->dev->Submit();
@@ -540,5 +618,9 @@ bool gpu2d_capture(const std::string &path) {
 
 Device *gpu2d_device() { return g ? g->dev : nullptr; }
 Mesh2DRenderer *gpu2d_mesh() { return g ? g->mesh.get() : nullptr; }
+
+
+// Canvas2D がテクスチャを書き換える・手放す前に呼ぶ (積んである描画を先に送る)
+void gpu2d_flush() { flush_batch(); }
 
 #endif // JSENGINE_RENDER_GPU

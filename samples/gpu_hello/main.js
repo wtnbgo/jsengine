@@ -9,6 +9,7 @@
 //   - gpu.setClipRect (矩形の切り抜き)
 //   - Canvas2D (ThorVG) で描いた文字を gpu.drawTexture で重ねる
 //   - gpu.createTexture + update (毎フレーム CPU で書き換えるテクスチャ)
+//   - まとめ描画: 同じテクスチャの小さな四角形を 400 個 (gpu.stats で描画回数を見る)
 //
 // 起動 (リポジトリルートから、 GPU 版のビルドで):
 //   build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello
@@ -45,7 +46,8 @@ function drawHud() {
     hud.fillText("jsengine GPU backend: " + gpu.backend, 16, 36);
     hud.font = "20px Noto Sans JP";
     hud.fillText("SDL_GPU + kzgpu の Mesh2D で描いています  t=" + t.toFixed(1), 16, 72);
-    hud.fillText("画面 " + gpu.width + "x" + gpu.height, 16, 104);
+    const st = gpu.stats;
+    hud.fillText("画面 " + gpu.width + "x" + gpu.height + "   前フレーム: 描画 " + st.drawCalls + " 回 / 四角形 " + st.quads + " 個", 16, 104);
 }
 
 function updateDyn() {
@@ -99,6 +101,15 @@ globalThis.render = function () {
     const off = (t * 80) % 300;
     for (let i = -1; i < 3; i++) gpu.fillRect(40 + off + i * 150, 420, 75, 200, [0.3, 0.6, 1, 1]);
     gpu.clearClipRect();
+
+    // まとめ描画: 同じテクスチャ・同じ合成が続くので 1 回の描画になる
+    if (pattern) {
+        for (let i = 0; i < 400; i++) {
+            const a = i * 0.157 + t * 0.5;
+            const r = 30 + (i % 20) * 4;
+            gpu.drawTexture(pattern, 1140 + Math.cos(a) * r - 6, 600 + Math.sin(a) * r * 0.6 - 6, 12, 12, { opacity: 0.4 + 0.6 * ((i % 5) / 4) });
+        }
+    }
 
     // CPU で書き換えるテクスチャ
     updateDyn();

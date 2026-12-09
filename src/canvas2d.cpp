@@ -181,7 +181,7 @@ struct Canvas2DData {
         pendingPaints.clear();
         if (canvas) delete canvas;
 #ifdef JSENGINE_RENDER_GPU
-        if (gpuTex) { if (auto *m = gpu2d_mesh()) m->ReleaseTexture(gpuTex); gpuTex = nullptr; }
+        if (gpuTex) { gpu2d_flush(); if (auto *m = gpu2d_mesh()) m->ReleaseTexture(gpuTex); gpuTex = nullptr; }
 #else
         if (glTexture) glDeleteTextures(1, &glTexture);
 #endif
@@ -246,7 +246,7 @@ struct Canvas2DData {
     void flushDirty() {
         auto *m = gpu2d_mesh();
         if (!m || !width || !height) return;
-        if (gpuTex && (gpuTexW != width || gpuTexH != height)) { m->ReleaseTexture(gpuTex); gpuTex = nullptr; }
+        if (gpuTex && (gpuTexW != width || gpuTexH != height)) { gpu2d_flush(); m->ReleaseTexture(gpuTex); gpuTex = nullptr; }
         if (!gpuTex) {
             gpuTex = m->CreateTexture(width, height, 0);
             if (!gpuTex) return;
@@ -258,6 +258,7 @@ struct Canvas2DData {
         int dw = dirtyX1 - dirtyX0, dh = dirtyY1 - dirtyY0;
         hasDirty = false;
         if (dw <= 0 || dh <= 0) return;
+        gpu2d_flush();   // 積んである描画が書き換え前の中身で描かれるように
         // ARGB8888 (uint32) はメモリ上 B,G,R,A。 premultiplied のまま送る
         m->UpdateTexture(gpuTex, dx, dy, dw, dh, pixels.data() + (size_t)dy * width + dx,
                          (int32_t)(width * 4), KZGPU_MESH2D_PIXEL_BGRA);

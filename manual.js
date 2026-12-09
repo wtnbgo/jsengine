@@ -490,6 +490,9 @@ addEventListener("touchcancel", function(e) {
 
 gpu.width; gpu.height;                 // 画面の大きさ (ピクセル)
 gpu.backend;                           // SDL_GPU のドライバ名 ("vulkan" / "direct3d12" / "metal" ...)。 -gpudriver <name> で選べる
+gpu.stats;                             // 直前のフレームの { drawCalls, quads }
+// 描画はまとめて送る: 続けて同じテクスチャ・合成で描く四角形は 1 回の描画になる
+// (テクスチャの更新・切り抜きの変更・フレームの終わりで送る)。 同じテクスチャを続けて描くと速い
 gpu.clear(r, g, b, a);                 // 画面を塗りつぶす (0〜1)
 gpu.fillRect(x, y, w, h, color);       // color は [r, g, b, a] (0〜1) か 0xRRGGBB / 0xAARRGGBB
 gpu.drawTexture(src, dx, dy);          // src = GpuTexture / Canvas2D / {width, height, data} (Image・ImageBitmap)
