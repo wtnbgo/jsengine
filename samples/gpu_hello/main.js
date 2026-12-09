@@ -9,6 +9,7 @@
 //   - gpu.setClipRect (矩形の切り抜き)
 //   - Canvas2D (ThorVG) で描いた文字を gpu.drawTexture で重ねる
 //   - gpu.createTexture + update (毎フレーム CPU で書き換えるテクスチャ)
+//   - gpu.drawMesh (頂点色つきの任意のメッシュ。 外部描画部へ渡す関数表と同じ経路)
 //   - まとめ描画: 同じテクスチャの小さな四角形を 400 個 (gpu.stats で描画回数を見る)
 //
 // 起動 (リポジトリルートから、 GPU 版のビルドで):
@@ -101,6 +102,21 @@ globalThis.render = function () {
     const off = (t * 80) % 300;
     for (let i = -1; i < 3; i++) gpu.fillRect(40 + off + i * 150, 420, 75, 200, [0.3, 0.6, 1, 1]);
     gpu.clearClipRect();
+
+    // 任意のメッシュ (gpu.drawMesh): 頂点色つきの六角形を回す。 行列は setMatrix が効く
+    {
+        const pos = [0, 0], cols = [0xffffffff], idx = [];
+        for (let k = 0; k <= 6; k++) {
+            const a = k / 6 * Math.PI * 2;
+            pos.push(Math.cos(a) * 90, Math.sin(a) * 90);
+            // メモリ上 R,G,B,A (α 掛け済み) = 0xAABBGGRR
+            cols.push(k % 2 ? 0xffff6020 : 0xff20c0ff);
+            if (k > 0) idx.push(0, k, k + 1);
+        }
+        gpu.setMatrix(Math.cos(-t), Math.sin(-t), -Math.sin(-t), Math.cos(-t), 760, 560);
+        gpu.drawMesh({ positions: new Float32Array(pos), colors: new Uint32Array(cols), indices: idx, opacity: 0.9 });
+        gpu.resetMatrix();
+    }
 
     // まとめ描画: 同じテクスチャ・同じ合成が続くので 1 回の描画になる
     if (pattern) {

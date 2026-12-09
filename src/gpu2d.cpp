@@ -14,6 +14,10 @@
 //   GpuTexture: width / height / update(data [, x, y, w, h]) / release()
 //       data は R,G,B,A (α は掛けていない) の ArrayBuffer / TypedArray。 内部では α を掛けて持つ
 //   gpu.backend                             SDL_GPU のドライバ名 ("vulkan" / "direct3d12" / ...)
+//   gpu.drawMesh({ positions, uvs, colors, indices, texture, blend, opacity, strip })
+//       任意の 2D メッシュ。 positions / uvs は x,y の組 (Float32Array か Array)、 colors は頂点色
+//       (Uint32Array、 メモリ上 R,G,B,A で α 掛け済み)、 indices は三角形の列 (省略時 0,1,2,...)。
+//       外部描画部へ渡す関数表 (kzgpu_host_api::drawMesh2D) と同じ経路で描く
 //   gpu.stats                               直前のフレームの { drawCalls, quads }
 //
 // 描画はまとめて送る: 続けて同じテクスチャ・合成で描く四角形は 1 回の描画になる。
@@ -31,11 +35,13 @@
 #include "GpuDeviceSDL.h"
 #include "GpuHost.h"
 #include "GpuMesh2D.h"
+#include "GpuHostApi.h"
 #include <SDL3_image/SDL_image.h>
 #include <memory>
 #include <vector>
 #include <cstring>
 #include <cmath>
+#include <type_traits>
 
 using namespace TVPGpu;
 
@@ -162,6 +168,20 @@ void flush_batch() {
     g->pos.clear(); g->uv.clear(); g->col.clear(); g->idx.clear(); g->items.clear();
     if (g->mesh) for (void *t : g->temps) g->mesh->ReleaseTexture(t);
     g->temps.clear();
+}
+
+// 外部描画部 (関数表 kzgpu_host_api / gpu.drawMesh) に見せる描画先を今の状態に合わせる。
+// 描画部が描く前・テクスチャを書き換える前には、 積んである描画を先に送る
+void sync_host_target() {
+    if (!g || !g->inFrame) return;
+    DrawTarget tg;
+    tg.target = g->screen.get();
+    tg.width = g->sw; tg.height = g->sh;
+    tg.depthStencil = g->screenDS.get();
+    tg.clip = g->clip;
+    tg.clipRect = g->clipRect;
+    tg.SetAffine(g->matrix);
+    SetCurrentTarget(tg, [] { flush_batch(); });
 }
 
 // 四角形を積む。 color はメモリ上 R,G,B,A で、 α を掛け済み (PREMULTIPLIED で合成する)
@@ -388,10 +408,11 @@ JSValue js_setMatrix(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv)
     double m[6] = { 1, 0, 0, 1, 0, 0 };
     for (int i = 0; i < 6 && i < argc; i++) JS_ToFloat64(ctx, &m[i], argv[i]);
     for (int i = 0; i < 6; i++) g->matrix[i] = (float)m[i];
+    sync_host_target();
     return JS_UNDEFINED;
 }
 JSValue js_resetMatrix(JSContext *, JSValueConst, int, JSValueConst *) {
-    if (g) { const float id[6] = { 1, 0, 0, 1, 0, 0 }; memcpy(g->matrix, id, sizeof(id)); }
+    if (g) { const float id[6] = { 1, 0, 0, 1, 0, 0 }; memcpy(g->matrix, id, sizeof(id)); sync_host_target(); }
     return JS_UNDEFINED;
 }
 JSValue js_setClipRect(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
@@ -404,10 +425,11 @@ JSValue js_setClipRect(JSContext *ctx, JSValueConst, int argc, JSValueConst *arg
     flush_batch();
     g->clip = true;
     g->clipRect = nr;
+    sync_host_target();
     return JS_UNDEFINED;
 }
 JSValue js_clearClipRect(JSContext *, JSValueConst, int, JSValueConst *) {
-    if (g && g->clip) { flush_batch(); g->clip = false; }
+    if (g && g->clip) { flush_batch(); g->clip = false; sync_host_target(); }
     return JS_UNDEFINED;
 }
 
@@ -461,6 +483,94 @@ JSValue js_get_height(JSContext *ctx, JSValueConst, int, JSValueConst *) {
     int w = 0, h = 0;
     if (g) SDL_GetWindowSizeInPixels(g->window, &w, &h);
     return JS_NewInt32(ctx, h);
+}
+
+// 数の並び (TypedArray / ArrayBuffer / Array) を読む
+template <class T>
+bool read_numbers(JSContext *ctx, JSValueConst v, std::vector<T> &out) {
+    out.clear();
+    if (JS_IsUndefined(v) || JS_IsNull(v)) return false;
+    if (JS_IsArray(v)) {
+        int64_t n = 0;
+        JSValue len = JS_GetPropertyStr(ctx, v, "length");
+        JS_ToInt64(ctx, &n, len);
+        JS_FreeValue(ctx, len);
+        out.resize((size_t)n);
+        for (int64_t i = 0; i < n; i++) {
+            JSValue e = JS_GetPropertyUint32(ctx, v, (uint32_t)i);
+            double d = 0; JS_ToFloat64(ctx, &d, e);
+            JS_FreeValue(ctx, e);
+            out[(size_t)i] = (T)(std::is_floating_point<T>::value ? d : (double)(int64_t)d);
+        }
+        return true;
+    }
+    size_t len = 0;
+    const uint8_t *p = get_bytes(ctx, v, &len);
+    if (!p) return false;
+    out.resize(len / sizeof(T));
+    memcpy(out.data(), p, out.size() * sizeof(T));
+    return true;
+}
+
+// gpu.drawMesh({ positions, uvs, colors, indices, texture, blend, opacity, strip })
+//   関数表 (kzgpu_host_api::drawMesh2D) の上に載せている (外部描画部と同じ経路)
+JSValue js_drawMesh(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
+    if (!g || !g->inFrame || argc < 1 || !JS_IsObject(argv[0])) return JS_FALSE;
+    JSValueConst o = argv[0];
+    std::vector<float> pos, uv;
+    std::vector<uint32_t> col, idx;
+    JSValue v = JS_GetPropertyStr(ctx, o, "positions"); read_numbers(ctx, v, pos); JS_FreeValue(ctx, v);
+    v = JS_GetPropertyStr(ctx, o, "uvs");       read_numbers(ctx, v, uv);  JS_FreeValue(ctx, v);
+    v = JS_GetPropertyStr(ctx, o, "colors");    bool hasCol = read_numbers(ctx, v, col); JS_FreeValue(ctx, v);
+    v = JS_GetPropertyStr(ctx, o, "indices");   bool hasIdx = read_numbers(ctx, v, idx); JS_FreeValue(ctx, v);
+    const uint32_t vc = (uint32_t)(pos.size() / 2);
+    if (!vc) return JS_FALSE;
+    uv.resize((size_t)vc * 2, 0.0f);
+    if (hasCol && col.size() < vc) col.resize(vc, 0xFFFFFFFFu);
+    if (!hasIdx) { idx.resize(vc); for (uint32_t i = 0; i < vc; i++) idx[i] = i; }
+
+    void *tex = nullptr;
+    uint32_t tw = 0, th = 0;
+    void *temp = nullptr;
+    v = JS_GetPropertyStr(ctx, o, "texture");
+    if (auto *t = static_cast<GpuTex*>(JS_GetOpaque(v, g_tex_class_id))) tex = t->tex;
+    else if (JS_IsObject(v) && !(tex = canvas2d_gpu_texture(ctx, v, &tw, &th)))
+        temp = tex = create_from_image_like(ctx, v, &tw, &th);
+    JS_FreeValue(ctx, v);
+
+    kzgpu_mesh2d_item it = {};
+    it.type = KZGPU_MESH2D_ITEM_DRAW;
+    it.texture = tex;
+    it.blend = parse_blend(ctx, o, KZGPU_MESH2D_BLEND_PREMULTIPLIED);
+    it.colorScale = 1.0f;
+    it.indexCount = (uint32_t)idx.size();
+    v = JS_GetPropertyStr(ctx, o, "strip");
+    if (JS_ToBool(ctx, v) > 0) it.flags |= KZGPU_MESH2D_FLAG_TRIANGLE_STRIP;
+    JS_FreeValue(ctx, v);
+
+    kzgpu_mesh2d_batch b = {};
+    b.size = sizeof(b); b.itemSize = sizeof(it);
+    b.matrix[0] = 1; b.matrix[3] = 1;   // gpu.setMatrix は描画先の行列として効く
+    b.opacity = 1.0f;
+    b.positions = pos.data(); b.texCoords = uv.data();
+    b.colors = hasCol ? col.data() : nullptr;
+    b.vertexCount = vc;
+    b.indices = idx.data(); b.indexCount = (uint32_t)idx.size();
+    b.items = &it; b.itemCount = 1;
+    // 不透明度は頂点色で掛ける (α 掛け済みの色を rgb ごと縮める)
+    double op = get_num(ctx, o, "opacity", 1);
+    if (op < 1) {
+        if (!hasCol) { col.assign(vc, 0xFFFFFFFFu); b.colors = col.data(); }
+        for (auto &c : col) {
+            auto sc = [op](uint32_t x) { return (uint32_t)std::lround(x * (op < 0 ? 0 : op)); };
+            c = sc(c & 0xFF) | (sc((c >> 8) & 0xFF) << 8) | (sc((c >> 16) & 0xFF) << 16) | (sc(c >> 24) << 24);
+        }
+    }
+    const kzgpu_host_api *api = GetHostApi();
+    int ok = api->drawMesh2D(&b);
+    if (ok) g->drawCalls++;
+    if (temp) g->mesh->ReleaseTexture(temp);
+    return JS_NewBool(ctx, ok != 0);
 }
 
 // 直前のフレームの描画数 (まとめ描画の効き具合を見る)
@@ -524,6 +634,7 @@ bool gpu2d_init(SDL_Window *window) {
     }
     SDL_SetRenderVSync(g->renderer, 1);
     g->mesh = std::make_unique<Mesh2DRenderer>(g->dev);
+    SetHostMesh2D(g->mesh.get());   // 関数表 (外部描画部) も同じ Mesh2DRenderer を使う
     SDL_Log("gpu2d: SDL_GPU driver = %s", SDL_GetGPUDeviceDriver((SDL_GPUDevice*)g->dev->NativeHandle()));
     return true;
 }
@@ -532,6 +643,7 @@ void gpu2d_uninit() {
     if (!g) return;
     if (g->mesh) for (void *t : g->temps) g->mesh->ReleaseTexture(t);
     g->temps.clear();
+    ResetHostApi();
     g->mesh.reset();
     destroy_screen();
     if (g->dev) g->dev->Submit();
@@ -562,6 +674,7 @@ void gpu2d_bind(JSContext *ctx) {
     JS_SetPropertyStr(ctx, gpu, "clear", JS_NewCFunction(ctx, js_clear, "clear", 4));
     JS_SetPropertyStr(ctx, gpu, "fillRect", JS_NewCFunction(ctx, js_fillRect, "fillRect", 5));
     JS_SetPropertyStr(ctx, gpu, "drawTexture", JS_NewCFunction(ctx, js_drawTexture, "drawTexture", 6));
+    JS_SetPropertyStr(ctx, gpu, "drawMesh", JS_NewCFunction(ctx, js_drawMesh, "drawMesh", 1));
     JS_SetPropertyStr(ctx, gpu, "setMatrix", JS_NewCFunction(ctx, js_setMatrix, "setMatrix", 6));
     JS_SetPropertyStr(ctx, gpu, "resetMatrix", JS_NewCFunction(ctx, js_resetMatrix, "resetMatrix", 0));
     JS_SetPropertyStr(ctx, gpu, "setClipRect", JS_NewCFunction(ctx, js_setClipRect, "setClipRect", 4));
@@ -584,12 +697,14 @@ void gpu2d_begin_frame() {
     g->clip = false;
     g->drawCalls = g->quads = 0;
     g->inFrame = true;
+    sync_host_target();
 }
 
 void gpu2d_end_frame() {
     if (!g) return;
     if (g->inFrame) {
         flush_batch();
+        ClearCurrentTarget();
         g->dev->EndPass();
         g->inFrame = false;
         g->lastDrawCalls = g->drawCalls;
@@ -622,5 +737,7 @@ Mesh2DRenderer *gpu2d_mesh() { return g ? g->mesh.get() : nullptr; }
 
 // Canvas2D がテクスチャを書き換える・手放す前に呼ぶ (積んである描画を先に送る)
 void gpu2d_flush() { flush_batch(); }
+
+const kzgpu_host_api *gpu2d_host_api() { return g ? GetHostApi() : nullptr; }
 
 #endif // JSENGINE_RENDER_GPU

@@ -500,6 +500,15 @@ gpu.drawTexture(src, dx, dy, dw, dh, { // 拡縮 + 任意の指定
     sx: 0, sy: 0, sw: 64, sh: 64,      //   切り出す範囲 (src のピクセル)
     opacity: 0.5,                      //   不透明度
     blend: "alpha" });                 //   "alpha" (既定) / "add" / "multiply" / "screen" / "opaque"
+gpu.drawMesh({                         // 任意の 2D メッシュ (三角形の列)
+    positions: new Float32Array([x0,y0, x1,y1, ...]),
+    uvs: new Float32Array([u0,v0, ...]),   //   省略時 0
+    colors: new Uint32Array([...]),        //   頂点色。 メモリ上 R,G,B,A で α 掛け済み (= 0xAABBGGRR)。 省略時は白
+    indices: [0,1,2, ...],                 //   省略時 0,1,2,...
+    texture: tex,                          //   GpuTexture / Canvas2D / Image。 省略時は白
+    blend: "alpha", opacity: 1,            //   drawTexture と同じ
+    strip: false });                       //   true で三角形の帯として読む
+// drawMesh は外部描画部 (プラグイン) へ渡す関数表 kzgpu_host_api の drawMesh2D と同じ経路
 gpu.setMatrix(a, b, c, d, e, f);       // 以降の描画に掛ける 2D アフィン (Canvas の setTransform と同じ並び)
 gpu.resetMatrix();
 gpu.setClipRect(x, y, w, h);           // 画面座標の矩形で切る

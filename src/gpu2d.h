@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <string>
+#include "kzgpu_host_api.h"
 
 namespace TVPGpu { class Device; class Mesh2DRenderer; }
 
@@ -26,6 +27,7 @@ void gpu2d_begin_frame();                     // 画面用オフスクリーン�
 void gpu2d_end_frame();                       // パスを閉じて送り、 画面へ出す (JS render() の後)
 bool gpu2d_capture(const std::string &path);  // 直近の画面を PNG に保存 (captureScreen)
 void gpu2d_flush();                           // 積んである描画を送る (テクスチャを書き換える・手放す前)
+const kzgpu_host_api *gpu2d_host_api();       // 外部描画部 (PocketJS など) へ渡す関数表。 未初期化なら nullptr
 
 TVPGpu::Device *gpu2d_device();               // 未初期化なら nullptr
 TVPGpu::Mesh2DRenderer *gpu2d_mesh();         // テクスチャの作成・更新に使う
