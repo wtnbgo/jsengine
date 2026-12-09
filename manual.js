@@ -18,6 +18,8 @@ function done() {}       // アプリ終了時に呼ばれる。リソース解�
 //   globalThis.__DEBUG__   — Debug ビルドで true / Release ビルドで false。
 //                            jsengine.cpp が NDEBUG の有無で渡す。本番では出したくない
 //                            ログを if (globalThis.__DEBUG__) { ... } でガード。
+//   globalThis.__RENDER__  — 描画の系統。 "gles" (WebGL の gl がある) / "gpu" (SDL_GPU の gpu がある)。
+//                            CMake の JSENGINE_RENDER=GLES|GPU で決まる (どちらか一方だけ)。
 
 // ************************************************************
 // ファイル読み込み
@@ -478,6 +480,39 @@ addEventListener("touchend", function(e) {
 addEventListener("touchcancel", function(e) {
     // touchend と同じ構造
 });
+
+// ************************************************************
+// GPU 版の 2D 描画 API（グローバル gpu オブジェクト、 JSENGINE_RENDER=GPU のときだけ）
+// ************************************************************
+// SDL_GPU (Vulkan / Direct3D 12 / Metal) で描く。 GPU 版には gl (WebGL) が無く、 代わりにこれを使う。
+// render() の前に画面用オフスクリーンが黒で塗られ、 render() の後に画面へ出る。
+// 座標は左上原点のピクセル。 テクスチャは α を掛け済みで持ち、 通常は掛け済みの合成で描く。
+
+gpu.width; gpu.height;                 // 画面の大きさ (ピクセル)
+gpu.backend;                           // SDL_GPU のドライバ名 ("vulkan" / "direct3d12" / "metal" ...)。 -gpudriver <name> で選べる
+gpu.clear(r, g, b, a);                 // 画面を塗りつぶす (0〜1)
+gpu.fillRect(x, y, w, h, color);       // color は [r, g, b, a] (0〜1) か 0xRRGGBB / 0xAARRGGBB
+gpu.drawTexture(src, dx, dy);          // src = GpuTexture / Canvas2D / {width, height, data} (Image・ImageBitmap)
+gpu.drawTexture(src, dx, dy, dw, dh, { // 拡縮 + 任意の指定
+    sx: 0, sy: 0, sw: 64, sh: 64,      //   切り出す範囲 (src のピクセル)
+    opacity: 0.5,                      //   不透明度
+    blend: "alpha" });                 //   "alpha" (既定) / "add" / "multiply" / "screen" / "opaque"
+gpu.setMatrix(a, b, c, d, e, f);       // 以降の描画に掛ける 2D アフィン (Canvas の setTransform と同じ並び)
+gpu.resetMatrix();
+gpu.setClipRect(x, y, w, h);           // 画面座標の矩形で切る
+gpu.clearClipRect();
+
+var tex = gpu.createTexture(256, 256); // 透明な黒で作る
+var tex = gpu.createTexture(image);    // {width, height, data (RGBA)} から作る
+var tex = gpu.loadTexture("img.png");  // 画像ファイルから作る (basePath 相対)
+tex.width; tex.height;
+tex.update(rgbaBuffer);                // 全体を書き換える (R,G,B,A、 α は掛けていない。 ArrayBuffer / TypedArray)
+tex.update(rgbaBuffer, x, y, w, h);    // 一部を書き換える
+tex.release();                         // すぐ手放す (しなくても GC で手放す)
+
+// Canvas2D はそのまま使える: 描いてから gpu.drawTexture(canvas, x, y)。 canvas.texture は null を返す
+// 動画: var t = gpu.createTexture(mp.width, mp.height); 毎フレーム t.update(mp.data); gpu.drawTexture(t, ...)
+// 利用例: samples/gpu_hello/main.js
 
 // ************************************************************
 // WebGL 2.0 互換 API（グローバル gl オブジェクト）

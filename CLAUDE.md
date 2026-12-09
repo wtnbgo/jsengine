@@ -51,6 +51,14 @@ The Makefile auto-selects the preset based on OS: `x64-windows`, `x64-linux`, or
 
 - `-D USE_LOCAL_THORVG=ON` — build with `../thorvg/CMakeLists.txt` (via `add_subdirectory`) instead of FetchContent. For iterating on ThorVG patches locally. Default OFF uses FetchContent (`wtnbgo/thorvg` branch `cmake`).
 
+### Rendering backend (`JSENGINE_RENDER=GLES|GPU`)
+
+- 描画の系統はビルド時に排他で選ぶ。 既定 `GLES` (OpenGL ES 3.0 + WebGL `gl`)。 `GPU` は SDL_GPU (Vulkan / D3D12 / Metal) で GLES を一切使わない (家庭用ゲーム機など GLES の無い機種向け)。 `cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DKZGPU_DIR=<kzgpu>` で別ビルドディレクトリに作る。
+- GPU 版は SDL_GPU 共通ライブラリ **kzgpu** (`KZGPU_DIR`、 既定 `../kzgpu`。 まだ非公開のローカル checkout) を `add_subdirectory` する。 kzgpu は吉里吉里Z の GPU モードから切り出したデバイス抽象 (`TVPGpu::Device`)・シェーダーパック (`.kzgs`、 オフライン変換)・2D メッシュ実行部 (`Mesh2DRenderer`)。 本体への依存は `GpuHost.h` のフック (ログ / エラー / ファイル) 経由。
+- `src/gpu2d.h/.cpp` (GPU 版のみ): デバイスと `SDL_CreateGPURenderer` の SDL_Renderer を作り、 画面用オフスクリーン (RGBA8 + D32F_S8) へ描いて `SDL_RenderTexture` → `SDL_RenderPresent` で出す (吉里吉里Z の GPU 描画デバイスと同じ出し方)。 JS には WebGL の代わりに `gpu` (clear / fillRect / drawTexture / setMatrix / setClipRect / createTexture / loadTexture、 `GpuTexture.update`) を登録。 語彙は吉里吉里Z の GpuCanvas などほかの SDL_GPU 系エンジンにそろえる方針。 テクスチャは全部 premultiplied で持つ。
+- GPU 版の各所: `app.cpp` は GL コンテキストの代わりに `gpu2d_init` (`-gpudriver <name>` を `DeviceCreateParams` に渡す)、 `render()` を `gpu2d_begin_frame/end_frame` で挟む。 `canvas2d.cpp` は GL テクスチャの代わりに Mesh2D テクスチャ (ThorVG の ARGB8888 をそのまま BGRA で送る) を持ち、 `canvas2d_gpu_texture()` で gpu2d に渡す (`canvas.texture` は null)。 `captureScreen` はオフスクリーンの ReadPixels。 `webgl.cpp` / glad はビルドしない。 `sysinit.js` は `typeof gl` を見て WebGL のシム (`getContext("webgl")` / `WebGL2RenderingContext`) を出さない (null を返す)。 `globalThis.__RENDER__` が `"gpu"` / `"gles"`。
+- 確認用サンプル: `samples/gpu_hello/` (画像とフォントは `../../data/` を借りる)。 three.js / pixi.js 等 WebGL 前提のライブラリは GPU 版では動かない (3D は将来 kzgpu 側の VRM / threepp 系描画を載せる計画)。
+
 ### Direct CMake Usage
 
 ```bash

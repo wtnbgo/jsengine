@@ -8,7 +8,12 @@
 
 #include "canvas2d.h"
 #include "jsengine.hpp"
+#ifdef JSENGINE_RENDER_GPU
+#include "gpu2d.h"
+#include "GpuMesh2D.h"
+#else
 #include "glad/gles2.h"
+#endif
 #include <thorvg.h>
 #include <quickjs.h>
 #include <SDL3/SDL.h>
@@ -154,7 +159,13 @@ struct Canvas2DData {
     std::vector<uint8_t> rgbaCache; // RGBA キャッシュ（_getRGBA / data getter 用）
     bool rgbaCacheDirty = true;
     tvg::SwCanvas *canvas = nullptr;
+#ifdef JSENGINE_RENDER_GPU
+    // GPU 版: Mesh2D のテクスチャ (B,G,R,A = ThorVG の ARGB8888 premultiplied と同じメモリ並び)
+    void *gpuTex = nullptr;
+    uint32_t gpuTexW = 0, gpuTexH = 0;
+#else
     GLuint glTexture = 0;
+#endif
 
     // dirty rect 追跡（更新領域の矩形）
     int dirtyX0 = 0, dirtyY0 = 0, dirtyX1 = 0, dirtyY1 = 0;
@@ -169,7 +180,11 @@ struct Canvas2DData {
         for (auto *p : pendingPaints) p->unref();
         pendingPaints.clear();
         if (canvas) delete canvas;
+#ifdef JSENGINE_RENDER_GPU
+        if (gpuTex) { if (auto *m = gpu2d_mesh()) m->ReleaseTexture(gpuTex); gpuTex = nullptr; }
+#else
         if (glTexture) glDeleteTextures(1, &glTexture);
+#endif
     }
 
     // dirty rect を拡張（描画操作のたびに呼ぶ）
@@ -226,6 +241,28 @@ struct Canvas2DData {
         return rgbaCache.data();
     }
 
+#ifdef JSENGINE_RENDER_GPU
+    // dirty 領域のみ GPU テクスチャにアップロード (無ければ作って全体を送る)
+    void flushDirty() {
+        auto *m = gpu2d_mesh();
+        if (!m || !width || !height) return;
+        if (gpuTex && (gpuTexW != width || gpuTexH != height)) { m->ReleaseTexture(gpuTex); gpuTex = nullptr; }
+        if (!gpuTex) {
+            gpuTex = m->CreateTexture(width, height, 0);
+            if (!gpuTex) return;
+            gpuTexW = width; gpuTexH = height;
+            markAllDirty();
+        }
+        if (!hasDirty) return;
+        int dx = dirtyX0, dy = dirtyY0;
+        int dw = dirtyX1 - dirtyX0, dh = dirtyY1 - dirtyY0;
+        hasDirty = false;
+        if (dw <= 0 || dh <= 0) return;
+        // ARGB8888 (uint32) はメモリ上 B,G,R,A。 premultiplied のまま送る
+        m->UpdateTexture(gpuTex, dx, dy, dw, dh, pixels.data() + (size_t)dy * width + dx,
+                         (int32_t)(width * 4), KZGPU_MESH2D_PIXEL_BGRA);
+    }
+#else
     // dirty 領域のみ GL テクスチャにアップロード
     void flushDirty() {
         if (!hasDirty) return;
@@ -253,6 +290,7 @@ struct Canvas2DData {
 
         hasDirty = false;
     }
+#endif
 
     // 蓄積された Paint のリスト（flush 時にまとめて描画）
     std::vector<tvg::Paint*> pendingPaints;
@@ -1051,12 +1089,15 @@ static JSValue ctx_resize(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     // SwCanvas のターゲットを再設定
     d->canvas->target(d->pixels.data(), w, w, h, tvg::ColorSpace::ARGB8888);
 
+#ifndef JSENGINE_RENDER_GPU
     // GL テクスチャも再作成
     if (d->glTexture) {
         glBindTexture(GL_TEXTURE_2D, d->glTexture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+#endif
+    // (GPU 版は次の flushDirty で大きさの違いを見て作り直す)
 
     // JS 側の width/height プロパティも更新
     JS_SetPropertyStr(ctx, this_val, "width", JS_NewUint32(ctx, w));
@@ -1288,10 +1329,15 @@ static JSValue ctx_get_texture(JSContext *ctx, JSValueConst this_val, int argc, 
     // テクスチャ取得時に蓄積描画 + dirty 領域を自動フラッシュ
     d->flushPaints();
     d->flushDirty();
+#ifdef JSENGINE_RENDER_GPU
+    // GPU 版には GL のテクスチャ名が無い (gpu.drawTexture(canvas, ...) で直接描く)
+    return JS_NULL;
+#else
     if (d->glTexture == 0) return JS_NULL;
     JSValue obj = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, obj, "_id", JS_NewUint32(ctx, d->glTexture));
     return obj;
+#endif
 }
 
 // globalCompositeOperation (ダミー)
@@ -1414,6 +1460,7 @@ static JSValue canvas2d_constructor(JSContext *ctx, JSValueConst new_target, int
     // ARGB8888 (premultiplied) を使用
     data->canvas->target(data->pixels.data(), w, w, h, tvg::ColorSpace::ARGB8888);
 
+#ifndef JSENGINE_RENDER_GPU
     glGenTextures(1, &data->glTexture);
     glBindTexture(GL_TEXTURE_2D, data->glTexture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -1422,6 +1469,7 @@ static JSValue canvas2d_constructor(JSContext *ctx, JSValueConst new_target, int
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);
+#endif
 
     JS_SetOpaque(obj, data);
 
@@ -1503,3 +1551,17 @@ void canvas2d_bind(JSContext *ctx) {
     JS_SetPropertyStr(ctx, global, "Canvas2D", ctor);
     JS_FreeValue(ctx, global);
 }
+
+#ifdef JSENGINE_RENDER_GPU
+// obj が Canvas2D なら、 蓄積描画と dirty 領域を反映した GPU テクスチャ (Mesh2D) を返す
+void *canvas2d_gpu_texture(JSContext *ctx, JSValueConst obj, uint32_t *w, uint32_t *h) {
+    if (!JS_IsObject(obj)) return nullptr;
+    auto *d = static_cast<Canvas2DData*>(JS_GetOpaque(obj, js_canvas2d_class_id));
+    if (!d) return nullptr;
+    d->flushPaints();
+    d->flushDirty();
+    if (w) *w = d->width;
+    if (h) *h = d->height;
+    return d->gpuTex;
+}
+#endif

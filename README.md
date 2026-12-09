@@ -34,6 +34,27 @@ cmake --preset x64-windows -DUSE_LOCAL_THORVG=ON
 
 `USE_LOCAL_THORVG=ON` uses `../thorvg/CMakeLists.txt` via `add_subdirectory`, intended for iterating on ThorVG patches without a push/tag-bump round-trip. Default OFF retains the FetchContent fetch from `wtnbgo/thorvg` (branch `cmake`).
 
+### Rendering backend: GLES / GPU (experimental)
+
+```bash
+# SDL_GPU build (no OpenGL ES at all) into a separate build directory
+cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DKZGPU_DIR=<path to kzgpu>
+cmake --build build/x64-windows-gpu --config Release
+build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello            # Vulkan (default)
+build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello -gpudriver direct3d12
+```
+
+`JSENGINE_RENDER` selects the rendering backend at build time (the two are exclusive):
+
+- `GLES` (default) — OpenGL ES 3.0 + the WebGL 2.0 binding (`gl`). Everything below describes this mode.
+- `GPU` — SDL_GPU (Vulkan / Direct3D 12 / Metal) through **kzgpu**, a shared SDL_GPU library (device abstraction,
+  offline-converted shader packs, 2D mesh renderer). For platforms without OpenGL ES. There is no `gl`;
+  instead a 2D drawing API `gpu` is provided (`clear` / `fillRect` / `drawTexture` / `setMatrix` / `setClipRect` /
+  `createTexture` / `loadTexture`). Canvas2D (ThorVG) keeps working and is drawn with `gpu.drawTexture(canvas, x, y)`.
+  `MoviePlayer` frames go through `GpuTexture.update(player.data)`. `captureScreen` works. `globalThis.__RENDER__`
+  is `"gpu"` or `"gles"`. WebGL-based JS libraries (three.js, pixi.js) do not run in this mode.
+  kzgpu is not published yet; point `KZGPU_DIR` at a local checkout (default `../kzgpu`).
+
 ### Packaging / Release (Windows)
 
 ```bash
@@ -220,6 +241,8 @@ Self-contained samples launched with `-data samples/<name>` (independent from th
   irises, dual-spring hair physics, idle / blink / lip-sync animation). Split into an embeddable
   library (`rig25d/`: PSD→rig data builder with binary caching, display runtime, test UI panel).
   Model PSDs are **not** in the repo — see `samples/anime25d/README.md`.
+- **`samples/gpu_hello/`** — tour of the `gpu` 2D API for the SDL_GPU build (`JSENGINE_RENDER=GPU`):
+  rects, images, rotation, clipping, Canvas2D text overlay and a CPU-updated texture.
 
 ```bash
 jsengine.exe -data samples/vrm_starter

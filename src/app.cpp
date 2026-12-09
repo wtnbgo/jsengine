@@ -3,7 +3,12 @@
 #include "webaudio.h"
 #include "webgamepad.h"
 #include "canvas2d.h"
+#ifdef JSENGINE_RENDER_GPU
+#include "gpu2d.h"
+#include "GpuHost.h"
+#else
 #include "glad/gles2.h"
+#endif
 #ifdef JSENGINE_USE_REPL
 #include "repl.h"
 #endif
@@ -22,13 +27,18 @@ App::App() : window_(nullptr), context_(nullptr), result_(SDL_APP_CONTINUE)
 
 bool App::init(int argc, char *argv[]) 
 {
+#ifdef JSENGINE_RENDER_GPU
+    int flags = 0;
+#else
     int flags = SDL_WINDOW_OPENGL;
+#endif
 #if __IPHONEOS__ || __ANDROID__ || __WINRT__
     flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #else
     flags |= SDL_WINDOW_RESIZABLE;
 #endif
 
+#ifndef JSENGINE_RENDER_GPU
     // これを指定すると egl ベースでの dll 読み込み処理になる（Angleなどが使える）
     // 指定が無い場合は wgl ベースでの GLES のロードを試みて駄目な場合はDLLを読む
     //SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
@@ -38,6 +48,7 @@ bool App::init(int argc, char *argv[])
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
 
     // ウィンドウ生成
     window_ = SDL_CreateWindow("JsEngine", 1280, 720, flags);
@@ -46,6 +57,21 @@ bool App::init(int argc, char *argv[])
         return false;
     }
 
+#ifdef JSENGINE_RENDER_GPU
+    // GPU 版: SDL_GPU のデバイス (kzgpu) と、 それを使う SDL_Renderer を作る。
+    // -gpudriver <name> で SDL_GPU のドライバを選べる (vulkan / direct3d12 / metal ...)
+    {
+        TVPGpu::DeviceCreateParams dp;
+        for (int i = 1; i < argc; i++) {
+            if (SDL_strcmp(argv[i], "-gpudriver") == 0 && i + 1 < argc) dp.driver = argv[i + 1];
+        }
+        TVPGpu::SetDeviceCreateParams(dp);
+    }
+    if (!gpu2d_init(window_)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Unable to initialize SDL_GPU");
+        return false;
+    }
+#else
    if ((context_ = SDL_GL_CreateContext(window_)) == NULL) {
       SDL_Log("Unable to create GL context: %s", SDL_GetError());
       return false;
@@ -88,6 +114,7 @@ bool App::init(int argc, char *argv[])
 #endif
 
     SDL_GL_SetSwapInterval(1); // 1: VSYNC
+#endif // JSENGINE_RENDER_GPU
 
     // データパス決定（デフォルト: data、-data オプションで変更可）
     const char *dataPath = "data";
@@ -190,6 +217,9 @@ App::~App()
     // Canvas2D (ThorVG) 終了
     canvas2d_uninit();
 
+#ifdef JSENGINE_RENDER_GPU
+    gpu2d_uninit();
+#endif
     if (context_) {
         SDL_GL_DestroyContext(context_);
         context_ = nullptr;
@@ -226,6 +256,14 @@ SDL_AppResult App::update(uint32_t delta)
 
 void App::render()
 {
+#ifdef JSENGINE_RENDER_GPU
+    if (!window_) return;
+    gpu2d_begin_frame();
+    if (jsEngine_) {
+        jsEngine_->render();
+    }
+    gpu2d_end_frame();
+#else
     if (!window_ || !context_) return;
 
     // JS の render() 関数を呼び出す
@@ -234,6 +272,7 @@ void App::render()
     }
 
     SDL_GL_SwapWindow(window_);
+#endif
 }
 
 void App::handleEvent(const SDL_Event *event)

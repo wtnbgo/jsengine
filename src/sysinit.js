@@ -171,6 +171,8 @@ HTMLCanvasElement.prototype.getContext = function(type, options) {
     }
 
     if (type === "webgl2" || type === "webgl" || type === "experimental-webgl") {
+        // GPU 版 (JSENGINE_RENDER=GPU) には WebGL が無い。 ブラウザで WebGL が使えないときと同じく null
+        if (typeof gl === "undefined") return null;
         // 既存の gl オブジェクトを返す
         // pixi.js は canvas.width/height も参照するので同期させる
         this._glContext = gl;
@@ -485,12 +487,15 @@ if (typeof Request === "undefined") {
 
 // --- WebGLRenderingContext / WebGL2RenderingContext ---
 // pixi.js が window.WebGLRenderingContext の存在をチェックする
-if (typeof WebGLRenderingContext === "undefined") {
-    var WebGLRenderingContext = function() {};
-    window.WebGLRenderingContext = WebGLRenderingContext;
+// GPU 版 (JSENGINE_RENDER=GPU) では gl が無いので、 どちらも定義しない (WebGL 無しの扱いになる)
+if (typeof gl !== "undefined") {
+    if (typeof WebGLRenderingContext === "undefined") {
+        var WebGLRenderingContext = function() {};
+        window.WebGLRenderingContext = WebGLRenderingContext;
+    }
+    // WebGL2RenderingContext は既に WebGL バインディングで登録済みだが window にも設定
+    window.WebGL2RenderingContext = WebGL2RenderingContext;
 }
-// WebGL2RenderingContext は既に WebGL バインディングで登録済みだが window にも設定
-window.WebGL2RenderingContext = WebGL2RenderingContext;
 
 // gl オブジェクトに pixi.js が必要とするメソッドを追加
 if (typeof gl !== "undefined") {

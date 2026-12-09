@@ -36,6 +36,11 @@ option(JSENGINE_USE_REPL "Enable interactive console REPL and file-channel REPL"
 # 関連 JS API (MoviePlayer / HTMLVideoElement の native パス) が無効化される
 # (HTMLVideoElement は sysinit の no-op シムにフォールバック)。 libvpx を含む
 # vcpkg 依存が増えるので、 不要なターゲットは OFF を選ぶ。
+# 描画の系統: GLES (OpenGL ES 3.0 + WebGL バインド) / GPU (SDL_GPU + kzgpu、 GLES を使わない)
+set(JSENGINE_RENDER "GLES" CACHE STRING "Rendering backend: GLES or GPU")
+set_property(CACHE JSENGINE_RENDER PROPERTY STRINGS GLES GPU)
+# GPU のとき使う kzgpu (SDL_GPU 共通ライブラリ) のチェックアウト
+set(KZGPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzgpu" CACHE PATH "kzgpu source directory (JSENGINE_RENDER=GPU)")
 option(JSENGINE_USE_MOVIE_PLAYER "Enable WebM video playback via movie-player module" ON)
 
 # ----------------------------------------------------
@@ -115,7 +120,17 @@ endif() # NOT JSENGINE_SDL_PROVIDED
 # glad
 # ----------------------------------------------------
 
-add_subdirectory(glad ${CMAKE_CURRENT_BINARY_DIR}/glad)
+if(JSENGINE_RENDER STREQUAL "GPU")
+	if(NOT EXISTS "${KZGPU_DIR}/CMakeLists.txt")
+		message(FATAL_ERROR "JSENGINE_RENDER=GPU needs kzgpu: set KZGPU_DIR (now ${KZGPU_DIR})")
+	endif()
+	# SDL3 は jsengine 側で用意済み (kzgpu はそれを使う)
+	set(KZGPU_FETCH_SDL3 OFF CACHE BOOL "" FORCE)
+	set(KZGPU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	add_subdirectory("${KZGPU_DIR}" kzgpu_build)
+else()
+	add_subdirectory(glad ${CMAKE_CURRENT_BINARY_DIR}/glad)
+endif()
 
 # ----------------------------------------------------
 # QuickJS-ng (vcpkg, または親プロジェクトの FetchContent)
@@ -240,7 +255,6 @@ find_package(OpusFile CONFIG QUIET)
 set(SOURCES
 	src/app.cpp
 	src/jsengine.cpp
-	src/webgl.cpp
 	src/webaudio.cpp
 	src/webgamepad.cpp
 	src/canvas2d.cpp
@@ -249,6 +263,12 @@ set(SOURCES
 	src/image_decode_pool.cpp
 	src/main.cpp
 )
+
+if(JSENGINE_RENDER STREQUAL "GPU")
+	list(APPEND SOURCES src/gpu2d.cpp)
+else()
+	list(APPEND SOURCES src/webgl.cpp)
+endif()
 
 if(JSENGINE_USE_REPL)
 	list(APPEND SOURCES src/repl.cpp)
@@ -339,13 +359,19 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 	SDL3::SDL3
 	SDL3_image::SDL3_image
 	# glm::glm   # 現在未使用
-	glad
 	thorvg
 	freetype
 	harfbuzz::harfbuzz
 	qjs
 )
 
+
+if(JSENGINE_RENDER STREQUAL "GPU")
+	target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_RENDER_GPU)
+	target_link_libraries(${PROJECT_NAME} PRIVATE kzgpu::kzgpu)
+else()
+	target_link_libraries(${PROJECT_NAME} PRIVATE glad)
+endif()
 
 if(Vorbis_FOUND)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE HAS_VORBIS)

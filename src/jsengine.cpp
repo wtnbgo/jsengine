@@ -1,6 +1,10 @@
 #include "jsengine.hpp"
 #include "app.hpp"
+#ifdef JSENGINE_RENDER_GPU
+#include "gpu2d.h"
+#else
 #include "webgl.h"
+#endif
 #include "webaudio.h"
 #include "webgamepad.h"
 #include "canvas2d.h"
@@ -8,7 +12,9 @@
 #ifdef JSENGINE_USE_MOVIE_PLAYER
 #include "video.h"
 #endif
+#ifndef JSENGINE_RENDER_GPU
 #include "glad/gles2.h"
+#endif
 #include <quickjs.h>
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
@@ -430,7 +436,9 @@ static JSValue native_windowResize(JSContext *ctx, JSValueConst this_val, int ar
     // OpenGL のドローバブルサイズ (HiDPI ピクセル) に viewport を合わせる
     int dw = w, dh = h;
     SDL_GetWindowSizeInPixels(win, &dw, &dh);
+#ifndef JSENGINE_RENDER_GPU
     glViewport(0, 0, dw, dh);
+#endif
     return JS_UNDEFINED;
 }
 
@@ -1605,6 +1613,11 @@ static JSValue captureScreen_native(JSContext *ctx, JSValueConst this_val, int a
     std::string rpath = resolve_path(p);
     JS_FreeCString(ctx, p);
 
+#ifdef JSENGINE_RENDER_GPU
+    // GPU 版: 直近に描き終えた画面用オフスクリーン (左上原点) をそのまま保存する
+    if (!gpu2d_capture(rpath)) return JS_ThrowInternalError(ctx, "captureScreen: failed: %s", SDL_GetError());
+    return JS_NewBool(ctx, true);
+#else
     App *app = App::getInstance();
     if (!app) return JS_ThrowInternalError(ctx, "captureScreen: no App");
     SDL_Window *w = app->getWindow();
@@ -1630,6 +1643,7 @@ static JSValue captureScreen_native(JSContext *ctx, JSValueConst this_val, int a
     SDL_DestroySurface(surf);
     if (!ok) return JS_ThrowInternalError(ctx, "captureScreen: IMG_SavePNG failed: %s", SDL_GetError());
     return JS_NewBool(ctx, true);
+#endif
 }
 
 static void captureScreen_register(JSContext *ctx) {
@@ -2055,6 +2069,12 @@ bool JsEngine::init(int argc, char **argv) {
 #else
     JS_SetPropertyStr(ctx_, global, "__DEBUG__", JS_TRUE);
 #endif
+    // 描画の系統: "gles" (WebGL の gl) / "gpu" (SDL_GPU の gpu)
+#ifdef JSENGINE_RENDER_GPU
+    JS_SetPropertyStr(ctx_, global, "__RENDER__", JS_NewString(ctx_, "gpu"));
+#else
+    JS_SetPropertyStr(ctx_, global, "__RENDER__", JS_NewString(ctx_, "gles"));
+#endif
 
     JS_FreeValue(ctx_, global);
 
@@ -2065,8 +2085,13 @@ bool JsEngine::init(int argc, char **argv) {
     // localStorage 登録
     storage_register(ctx_);
 
+#ifdef JSENGINE_RENDER_GPU
+    // GPU 版: WebGL (gl) の代わりに 2D 描画 API (gpu) を登録
+    gpu2d_bind(ctx_);
+#else
     // WebGL バインディング登録
     webgl_bind(ctx_);
+#endif
 
     // Web Audio API バインディング登録
     webaudio_bind(ctx_);
