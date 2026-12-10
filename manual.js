@@ -20,6 +20,7 @@ function done() {}       // アプリ終了時に呼ばれる。リソース解�
 //                            ログを if (globalThis.__DEBUG__) { ... } でガード。
 //   globalThis.__RENDER__  — 描画の系統。 "gles" (WebGL の gl がある) / "gpu" (SDL_GPU の gpu がある)。
 //                            CMake の JSENGINE_RENDER=GLES|GPU で決まる (どちらか一方だけ)。
+//   typeof PocketUI        — "function" なら PocketJS の UI が使える (GPU 版 + JSENGINE_USE_POCKET=ON のビルド)。
 
 // ************************************************************
 // ファイル読み込み

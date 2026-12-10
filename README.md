@@ -2,6 +2,10 @@
 
 A cross-platform application built on SDL3 + OpenGL ES 3.0, integrating the QuickJS-ng JavaScript engine (ES2023) with WebGL 2.0 compatible bindings. Write rendering logic in JavaScript using browser-compatible WebGL APIs.
 
+An alternative build (`JSENGINE_RENDER=GPU`) renders through SDL_GPU (Vulkan / Direct3D 12 / Metal) with no OpenGL ES at all,
+and can host [PocketJS](https://github.com/wamsoft/pocketjs) UIs (`JSENGINE_USE_POCKET`). See
+[Rendering backend](#rendering-backend-gles--gpu-experimental).
+
 ## Prerequisites
 
 - CMake 3.22+
@@ -38,7 +42,7 @@ cmake --preset x64-windows -DUSE_LOCAL_THORVG=ON
 
 ```bash
 # SDL_GPU build (no OpenGL ES at all) into a separate build directory
-cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DKZGPU_DIR=<path to kzgpu>
+cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU   # kzgpu: ../kzgpu or fetched from GitHub
 cmake --build build/x64-windows-gpu --config Release
 build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello            # Vulkan (default)
 build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello -gpudriver direct3d12
@@ -59,7 +63,7 @@ build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello -gpudriver di
 #### PocketJS UI (`JSENGINE_USE_POCKET`, GPU build only)
 
 ```bash
-cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DJSENGINE_USE_POCKET=ON       -DJSENGINE_POCKET_SDK_DIR=<PocketJS C SDK>
+cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DJSENGINE_USE_POCKET=ON -DJSENGINE_POCKET_SDK_DIR=<PocketJS C SDK>
 build/x64-windows-gpu/Release/jsengine.exe -data samples/pocket_hello
 ```
 
@@ -125,6 +129,10 @@ jsengine -quiet                # Warnings and errors only
 | libvorbis / libopus | vcpkg | OGG Vorbis / Opus audio decoding (also used by movie-player) |
 | libvpx | vcpkg | VP8 / VP9 video decoding (movie-player, optional via `JSENGINE_USE_MOVIE_PLAYER`) |
 | movie-player | FetchContent | WebM playback (wamsoft/movie-player) — VP8/VP9 + Vorbis/Opus via nestegg demux |
+| kzgpu | `../kzgpu` or FetchContent | SDL_GPU device / shader packs / 2D mesh renderer (GPU build only) |
+| kzpocket | `../kzpocket` or FetchContent | PocketJS embedding (GPU build with `JSENGINE_USE_POCKET` only) |
+| glyphware | `../glyphware` or FetchContent | Text shaping / rasterizing for PocketJS UIs (with `JSENGINE_USE_POCKET` only) |
+| PocketJS C SDK | `JSENGINE_POCKET_SDK_DIR` | PocketJS runtime (with `JSENGINE_USE_POCKET` only; build from the fork's `krkrz-text-provider` branch) |
 
 ## Architecture
 
@@ -285,5 +293,10 @@ This project is licensed under the [MIT License](LICENSE).
 | [opusfile](https://opus-codec.org/) | BSD License | Opus audio decoding (optional) |
 | [pixi.js](https://pixijs.com/) v7.4.3 | MIT License | 2D renderer (bundled in data/lib/) |
 | [three.js](https://threejs.org/) r176 | MIT License | 3D graphics (ESM, bundled in data/lib/) |
+| [kzgpu](https://github.com/wamsoft/kzgpu) | MIT License | SDL_GPU library (GPU build only) |
+| [kzpocket](https://github.com/wamsoft/kzpocket) | MIT License | PocketJS embedding (`JSENGINE_USE_POCKET` only) |
+| [PocketJS](https://github.com/wamsoft/pocketjs) | MIT License | UI runtime (`JSENGINE_USE_POCKET` only) |
+| [glyphware](https://github.com/wamsoft/glyphware) | MIT License | Text engine (`JSENGINE_USE_POCKET` only) |
+| [SheenBidi](https://github.com/Tehreer/SheenBidi) | Apache-2.0 | Bidirectional text (via glyphware, `JSENGINE_USE_POCKET` only) |
 
 EGL/KHR headers are provided by The Khronos Group under the Apache-2.0 License.
