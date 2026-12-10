@@ -1,17 +1,27 @@
-// PocketJS の UI (kzpocket) を jsengine の GPU 版で動かす JS クラス PocketUI
+// PocketJS の UI (kzpocket) を jsengine で動かす JS クラス PocketUI (GPU 版・GLES 版とも)
 //
 //   const ui = new PocketUI("hello.pkb", { fonts: ["Noto Sans JP", "fonts/NotoEmoji-Regular.ttf"] });
 //   (fonts はフォントの名前かパス。 省くと Canvas2D.loadFont などで登録済みの全フォントを登録順に使う)
 //   update(): ui.setPointer(x, y, down); ui.buttons = PocketUI.BUTTON_DOWN | ...; ui.tick();
 //             let line; while ((line = ui.receive()) !== null) { ... }   // UI から届いた JSON 1 行
-//   render(): ui.draw(x, y, scale);   // 今の gpu の描画先 (行列・切り抜き込み) へ scale 倍で
+//   render(): ui.draw(x, y, scale);   // 今の描画先へ scale 倍で
 //   ui.post(JSON.stringify(state));  // UI へ 1 行
 //
-// 表示は kzpocket の GPU 版 (kzgpu の関数表 gpu2d_host_api() の drawMesh2D) で描く。CPU のラスタは動かさない。
+// 表示の出し方は 2 つ (オプション draw / texture、 両方でもよい):
+//   draw (既定): kzpocket の GPU 版の描画部を、 kzgpu の関数表で動かす。 GPU 版は gpu2d_host_api()
+//     (今の gpu の描画先へ、 行列・切り抜き込み)、 GLES 版は gles_mesh2d_host_api() (今の GL の
+//     フレームバッファ・ビューポートへ。 GL の状態は戻す)。 拡大しても文字はにじまない
+//   texture: kzpocket の CPU のラスタで論理サイズの RGBA 画像を作る。 ui.data (ArrayBuffer) で読め、
+//     GLES 版は ui.texture (WebGL のテクスチャ { _id }) としても使える (pixi.js などへ貼り込む用)
 // 文字は glyphware (吉里吉里Z と同じフォントエンジン。計測・折り返しの規則も kzpocket で共通)。
 // フォントは jsengine のフォント登録 (fonts.cpp) から引き、 Canvas2D とバイト列を共有する
 #include "pocketui.h"
+#ifdef JSENGINE_RENDER_GPU
 #include "gpu2d.h"
+#else
+#include "gles_mesh2d.h"
+#include "glad/gles2.h"
+#endif
 #include "jsengine.hpp"
 #include "fonts.h"
 
@@ -21,6 +31,7 @@
 #include "pocket_profile.h"
 
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -33,10 +44,38 @@ JSClassID g_pocket_class_id = 0;
 struct PocketUIObj {
     std::unique_ptr<kzpocket::GlyphwareTextSource> text;
     std::unique_ptr<kzpocket::PocketView> view;
+    bool draw = true;
+    // CPU のラスタ (texture オプション)
+    bool cpu = false;
+    const uint8_t *pixels = nullptr;     // PocketView の画面 (RGBA、 stride = width * 4)
+    int dirtyX0 = 0, dirtyY0 = 0, dirtyX1 = 0, dirtyY1 = 0;   // まだテクスチャへ送っていない範囲
+#ifndef JSENGINE_RENDER_GPU
+    GLuint glTexture = 0;
+#endif
+    ~PocketUIObj() {
+        view.reset();
+        text.reset();
+#ifndef JSENGINE_RENDER_GPU
+        if (glTexture) glDeleteTextures(1, &glTexture);
+#endif
+    }
+    void addDirty(int x, int y, int w, int h) {
+        if (dirtyX1 <= dirtyX0 || dirtyY1 <= dirtyY0) { dirtyX0 = x; dirtyY0 = y; dirtyX1 = x + w; dirtyY1 = y + h; return; }
+        dirtyX0 = std::min(dirtyX0, x); dirtyY0 = std::min(dirtyY0, y);
+        dirtyX1 = std::max(dirtyX1, x + w); dirtyY1 = std::max(dirtyY1, y + h);
+    }
 };
 
 void pocket_finalizer(JSRuntime *, JSValue val) {
     delete (PocketUIObj *)JS_GetOpaque(val, g_pocket_class_id);
+}
+
+const kzgpu_host_api *host_api() {
+#ifdef JSENGINE_RENDER_GPU
+    return gpu2d_host_api();
+#else
+    return gles_mesh2d_host_api();
+#endif
 }
 
 JSClassDef g_pocket_class = { "PocketUI", pocket_finalizer };
@@ -63,11 +102,23 @@ bool load_file(const std::string &path, std::vector<uint8_t> &out) {
     return true;
 }
 
-// new PocketUI(pkbPath, { fonts: [path, ...] })
+bool get_bool_opt(JSContext *ctx, JSValueConst opts, const char *name, bool def) {
+    if (!JS_IsObject(opts)) return def;
+    JSValue v = JS_GetPropertyStr(ctx, opts, name);
+    bool r = JS_IsUndefined(v) ? def : JS_ToBool(ctx, v) != 0;
+    JS_FreeValue(ctx, v);
+    return r;
+}
+
+// new PocketUI(pkbPath, { fonts: [name or path, ...], draw: true, texture: false })
 JSValue js_ctor(JSContext *ctx, JSValueConst new_target, int argc, JSValueConst *argv) {
     if (argc < 1) return JS_ThrowTypeError(ctx, "PocketUI: pkb path required");
-    const kzgpu_host_api *api = gpu2d_host_api();
-    if (!kzpocket::PocketView::GpuUsable(api)) return JS_ThrowInternalError(ctx, "PocketUI: GPU not available");
+    JSValueConst opts = argc >= 2 ? argv[1] : JS_UNDEFINED;
+    const bool wantDraw = get_bool_opt(ctx, opts, "draw", true);
+    const bool wantTexture = get_bool_opt(ctx, opts, "texture", false);
+    if (!wantDraw && !wantTexture) return JS_ThrowTypeError(ctx, "PocketUI: draw and texture are both false");
+    const kzgpu_host_api *api = wantDraw ? host_api() : nullptr;
+    if (wantDraw && !kzpocket::PocketView::GpuUsable(api)) return JS_ThrowInternalError(ctx, "PocketUI: renderer not available");
 
     const char *pkb = JS_ToCString(ctx, argv[0]);
     if (!pkb) return JS_EXCEPTION;
@@ -107,9 +158,19 @@ JSValue js_ctor(JSContext *ctx, JSValueConst new_target, int argc, JSValueConst 
     kzpocket::SetLogFunc(&pocket_log);
     auto obj = std::make_unique<PocketUIObj>();
     obj->text = std::make_unique<kzpocket::GlyphwareTextSource>(std::move(faces));
+    obj->draw = wantDraw;
+    obj->cpu = wantTexture;
+    kzpocket::PocketView::FlushFunc flush;
+    if (wantTexture) {
+        PocketUIObj *raw = obj.get();
+        flush = [raw](int x, int y, int w, int h, const uint8_t *pixels, size_t) {
+            raw->pixels = pixels;
+            raw->addDirty(x, y, w, h);
+        };
+    }
     try {
         obj->view = std::make_unique<kzpocket::PocketView>(KZPOCKET_PROFILE(pocket_profile), obj->text.get(),
-            std::move(package), kzpocket::PocketView::FlushFunc(), api);
+            std::move(package), flush, api);
     } catch (const std::exception &e) {
         return JS_ThrowInternalError(ctx, "%s", e.what());
     }
@@ -183,6 +244,7 @@ JSValue js_draw(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *a
     if (argc >= 1) JS_ToFloat64(ctx, &x, argv[0]);
     if (argc >= 2) JS_ToFloat64(ctx, &y, argv[1]);
     if (argc >= 3) JS_ToFloat64(ctx, &scale, argv[2]);
+    if (!o->draw) return JS_FALSE;
     return JS_NewBool(ctx, o->view->DrawGpu((float)x, (float)y, (float)scale));
 }
 
@@ -191,6 +253,10 @@ JSValue js_close(JSContext *ctx, JSValueConst this_val, int, JSValueConst *) {
     if (!o) return JS_EXCEPTION;
     o->view.reset();
     o->text.reset();
+    o->pixels = nullptr;   // 画面は PocketView が持っていた
+#ifndef JSENGINE_RENDER_GPU
+    if (o->glTexture) { glDeleteTextures(1, &o->glTexture); o->glTexture = 0; }
+#endif
     return JS_UNDEFINED;
 }
 
@@ -218,6 +284,71 @@ JSValue js_get_stats(JSContext *ctx, JSValueConst this_val, int, JSValueConst *)
     return r;
 }
 
+// ui.data: CPU のラスタの画面 (RGBA、 論理サイズ、 1 行目が上) の写し。 texture オプションが無ければ null
+JSValue js_get_data(JSContext *ctx, JSValueConst this_val, int, JSValueConst *) {
+    PocketUIObj *o = get_obj(ctx, this_val);
+    if (!o) return JS_EXCEPTION;
+    if (!o->cpu || !o->pixels) return JS_NULL;
+    size_t n = (size_t)o->view->Width() * o->view->Height() * 4;
+    return JS_NewArrayBufferCopy(ctx, o->pixels, n);
+}
+
+// ui.texture (GLES 版): CPU のラスタの画面を入れた WebGL のテクスチャ { _id }。 読むたびに変わった範囲を送る。
+// texture オプションが無いとき・GPU 版は null
+JSValue js_get_texture(JSContext *ctx, JSValueConst this_val, int, JSValueConst *) {
+    PocketUIObj *o = get_obj(ctx, this_val);
+    if (!o) return JS_EXCEPTION;
+#ifdef JSENGINE_RENDER_GPU
+    return JS_NULL;
+#else
+    if (!o->cpu) return JS_NULL;
+    const int w = (int)o->view->Width(), h = (int)o->view->Height();
+    GLint active = 0, bound = 0, align = 0, rowLength = 0, skipRows = 0, skipPixels = 0, unpackBuf = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    if (!o->glTexture) {
+        glGenTextures(1, &o->glTexture);
+        glBindTexture(GL_TEXTURE_2D, o->glTexture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (o->pixels) o->addDirty(0, 0, w, h);
+    }
+    if (o->pixels && o->dirtyX1 > o->dirtyX0 && o->dirtyY1 > o->dirtyY0) {
+        int x0 = std::max(0, o->dirtyX0), y0 = std::max(0, o->dirtyY0);
+        int x1 = std::min(w, o->dirtyX1), y1 = std::min(h, o->dirtyY1);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &align);
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows);
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels);
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuf);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+        glBindTexture(GL_TEXTURE_2D, o->glTexture);
+        if (x1 > x0 && y1 > y0)
+            glTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0, x1 - x0, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE,
+                o->pixels + ((size_t)y0 * w + x0) * 4);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, align);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuf);
+        o->dirtyX0 = o->dirtyY0 = o->dirtyX1 = o->dirtyY1 = 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, bound);
+    glActiveTexture(active);
+    JSValue obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, obj, "_id", JS_NewUint32(ctx, o->glTexture));
+    return obj;
+#endif
+}
+
 void def_accessor(JSContext *ctx, JSValue obj, const char *name, JSCFunction *get, JSCFunction *set) {
     JSAtom atom = JS_NewAtom(ctx, name);
     JS_DefinePropertyGetSet(ctx, obj, atom, JS_NewCFunction(ctx, get, name, 0),
@@ -243,6 +374,8 @@ void pocketui_bind(JSContext *ctx) {
     def_accessor(ctx, proto, "width", js_get_width, nullptr);
     def_accessor(ctx, proto, "height", js_get_height, nullptr);
     def_accessor(ctx, proto, "stats", js_get_stats, nullptr);
+    def_accessor(ctx, proto, "data", js_get_data, nullptr);
+    def_accessor(ctx, proto, "texture", js_get_texture, nullptr);
     JS_SetClassProto(ctx, g_pocket_class_id, JS_DupValue(ctx, proto));
 
     JSValue ctor = JS_NewCFunction2(ctx, js_ctor, "PocketUI", 2, JS_CFUNC_constructor, 0);

@@ -42,8 +42,8 @@ set_property(CACHE JSENGINE_RENDER PROPERTY STRINGS GLES GPU)
 # GPU のとき使う kzgpu (SDL_GPU 共通ライブラリ)。 ローカルの checkout が無ければ GitHub (wamsoft/kzgpu) から取る
 set(KZGPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzgpu" CACHE PATH "kzgpu source directory (JSENGINE_RENDER=GPU)")
 set(JSENGINE_KZGPU_TAG "main" CACHE STRING "kzgpu git revision when fetched")
-# PocketJS の UI (kzpocket)。 GPU 版のみ。 PocketJS の C SDK (文字計測の口を足した fork でビルドしたもの) が要る
-option(JSENGINE_USE_POCKET "PocketJS UI via kzpocket (JSENGINE_RENDER=GPU only)" OFF)
+# PocketJS の UI (kzpocket)。 GPU 版・GLES 版とも。 PocketJS の C SDK (文字計測の口を足した fork でビルドしたもの) が要る
+option(JSENGINE_USE_POCKET "PocketJS UI via kzpocket" OFF)
 set(JSENGINE_POCKET_SDK_DIR "" CACHE PATH "PocketJS C SDK directory (JSENGINE_USE_POCKET)")
 set(KZPOCKET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzpocket" CACHE PATH "kzpocket source directory (fetched from GitHub if missing)")
 set(JSENGINE_KZPOCKET_TAG "main" CACHE STRING "kzpocket git revision when fetched")
@@ -208,9 +208,6 @@ endif()
 
 # --- PocketJS UI (kzpocket) ---
 if(JSENGINE_USE_POCKET)
-	if(NOT JSENGINE_RENDER STREQUAL "GPU")
-		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_RENDER=GPU")
-	endif()
 	if(NOT JSENGINE_POCKET_SDK_DIR)
 		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_POCKET_SDK_DIR (PocketJS C SDK)")
 	endif()
@@ -322,11 +319,16 @@ set(SOURCES
 
 if(JSENGINE_RENDER STREQUAL "GPU")
 	list(APPEND SOURCES src/gpu2d.cpp)
-	if(JSENGINE_USE_POCKET)
-		list(APPEND SOURCES src/pocketui.cpp)
-	endif()
 else()
 	list(APPEND SOURCES src/webgl.cpp)
+endif()
+
+# PocketJS の UI。 GLES 版は kzgpu の関数表を GLES で実装した gles_mesh2d で描く
+if(JSENGINE_USE_POCKET)
+	list(APPEND SOURCES src/pocketui.cpp)
+	if(NOT JSENGINE_RENDER STREQUAL "GPU")
+		list(APPEND SOURCES src/gles_mesh2d.cpp)
+	endif()
 endif()
 
 if(JSENGINE_USE_REPL)
@@ -429,13 +431,14 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 if(JSENGINE_RENDER STREQUAL "GPU")
 	target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_RENDER_GPU)
 	target_link_libraries(${PROJECT_NAME} PRIVATE kzgpu::kzgpu)
-	if(JSENGINE_USE_POCKET)
-		target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_USE_POCKET)
-		target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pocket/host/export)
-		target_link_libraries(${PROJECT_NAME} PRIVATE kzpocket_glyphware)
-	endif()
 else()
 	target_link_libraries(${PROJECT_NAME} PRIVATE glad)
+endif()
+
+if(JSENGINE_USE_POCKET)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_USE_POCKET)
+	target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pocket/host/export)
+	target_link_libraries(${PROJECT_NAME} PRIVATE kzpocket_glyphware)
 endif()
 
 if(Vorbis_FOUND)

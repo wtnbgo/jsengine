@@ -20,7 +20,7 @@ function done() {}       // アプリ終了時に呼ばれる。リソース解�
 //                            ログを if (globalThis.__DEBUG__) { ... } でガード。
 //   globalThis.__RENDER__  — 描画の系統。 "gles" (WebGL の gl がある) / "gpu" (SDL_GPU の gpu がある)。
 //                            CMake の JSENGINE_RENDER=GLES|GPU で決まる (どちらか一方だけ)。
-//   typeof PocketUI        — "function" なら PocketJS の UI が使える (GPU 版 + JSENGINE_USE_POCKET=ON のビルド)。
+//   typeof PocketUI        — "function" なら PocketJS の UI が使える (JSENGINE_USE_POCKET=ON のビルド。 GLES 版・GPU 版とも)。
 
 // ************************************************************
 // ファイル読み込み
@@ -531,12 +531,14 @@ tex.release();                         // すぐ手放す (しなくても GC �
 // 利用例: samples/gpu_hello/main.js
 
 // ************************************************************
-// PocketJS の UI（グローバル PocketUI クラス、 GPU 版 + JSENGINE_USE_POCKET=ON のときだけ）
+// PocketJS の UI（グローバル PocketUI クラス、 JSENGINE_USE_POCKET=ON のときだけ。 GLES 版・GPU 版とも）
 // ************************************************************
-// PocketJS (TSX/Solid) でコンパイルした UI パッケージ (.pkb) を動かし、 gpu の描画先に描く。
+// PocketJS (TSX/Solid) でコンパイルした UI パッケージ (.pkb) を動かして描く。
 // 文字は glyphware (吉里吉里Z と同じフォントエンジン) で組む。 typeof PocketUI で有無を確かめる。
 var ui = new PocketUI("hello.pkb", { fonts: ["Noto Sans JP", "fonts/x.ttf", ...] }); // fonts はフォールバックの順 (名前かパス)
 // fonts を省くと Canvas2D.loadFont で登録済みの全フォントを登録順に使う
+// オプション draw (既定 true): ui.draw で直接描く。 texture (既定 false): CPU のラスタも動かし ui.data / ui.texture を出す
+//   new PocketUI("hello.pkb", { texture: true, draw: false });   // テクスチャだけ (pixi.js などに貼る用)
 ui.width; ui.height;                   // UI の論理サイズ (ホスト契約 pocket/host/pocket.host.json: 640x360)
 // update(dt) の中で:
 ui.buttons = PocketUI.BUTTON_DOWN | PocketUI.BUTTON_CIRCLE;   // 押されているボタン (ビットの和)
@@ -546,7 +548,13 @@ ui.tick();                             // 1 フレーム進める
 var line = ui.receive();               // UI から届いた JSON 1 行 (無ければ null)。 while で全部読む
 ui.post(JSON.stringify({ type: "state", value: {...} }));  // UI へ 1 行 (UI 側 connectOverlay の形)
 // render() の中で:
-ui.draw(x, y, scale);                  // 今の描画先 (gpu.setMatrix / setClipRect も効く) へ scale 倍で
+ui.draw(x, y, scale);                  // 今の描画先へ scale 倍で (拡大しても文字はにじまない)
+//   GPU 版: gpu の描画先 (gpu.setMatrix / setClipRect も効く)
+//   GLES 版: いま bind されている GL のフレームバッファ・ビューポート (左上原点)。 GL の状態は描いたあと戻すので
+//            WebGL / pixi.js / three.js の描画の間に挟んでよい。 draw: false なら何もせず false
+ui.texture;                            // GLES 版 + texture: true: UI の論理サイズの WebGL テクスチャ ({_id}、 RGBA、 1 行目が上)。
+                                       // 読むたびに変わった範囲だけ送る。 それ以外は null
+ui.data;                               // texture: true: 論理サイズの RGBA 画像 (ArrayBuffer の写し)。 それ以外は null
 ui.stats;                              // 直近の draw の { items, vertices, skipped }
 ui.close();                            // すぐ手放す (しなくても GC で手放す)
 // 利用例: samples/pocket_hello/main.js (UI ソースは samples/pocket_hello/ui/、 tools/build_pocket_ui.ps1 で .pkb を作る)

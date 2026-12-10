@@ -3,6 +3,9 @@
 #include "webaudio.h"
 #include "webgamepad.h"
 #include "canvas2d.h"
+#if defined(JSENGINE_USE_POCKET) && !defined(JSENGINE_RENDER_GPU)
+#include "gles_mesh2d.h"
+#endif
 #ifdef JSENGINE_RENDER_GPU
 #include "gpu2d.h"
 #include "GpuHost.h"
@@ -219,6 +222,9 @@ App::~App()
 
 #ifdef JSENGINE_RENDER_GPU
     gpu2d_uninit();
+#elif defined(JSENGINE_USE_POCKET)
+    // PocketUI の GLES 描画部の資源 (GL コンテキストを壊す前)
+    gles_mesh2d_uninit();
 #endif
     if (context_) {
         SDL_GL_DestroyContext(context_);

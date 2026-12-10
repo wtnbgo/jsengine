@@ -60,12 +60,14 @@ build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello -gpudriver di
   kzgpu ([wamsoft/kzgpu](https://github.com/wamsoft/kzgpu)) is taken from `KZGPU_DIR` (default `../kzgpu`) or
   fetched from GitHub when that directory does not exist.
 
-#### PocketJS UI (`JSENGINE_USE_POCKET`, GPU build only)
+#### PocketJS UI (`JSENGINE_USE_POCKET`, GLES and GPU builds)
 
 ```bash
-cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DJSENGINE_USE_POCKET=ON -DJSENGINE_POCKET_SDK_DIR=<PocketJS C SDK>
-build/x64-windows-gpu/Release/jsengine.exe -data samples/pocket_hello
+cmake --preset x64-windows -DJSENGINE_USE_POCKET=ON -DJSENGINE_POCKET_SDK_DIR=<PocketJS C SDK>
+build/x64-windows/Release/jsengine.exe -data samples/pocket_hello
 ```
+
+Add `-DJSENGINE_RENDER=GPU` (in its own build directory) for the SDL_GPU build.
 
 Runs [PocketJS](https://github.com/wamsoft/pocketjs) UI packages (`.pkb`, written in TSX/Solid) through
 [kzpocket](https://github.com/wamsoft/kzpocket) and exposes them as the JS class `PocketUI` (see `manual.js`).
@@ -73,6 +75,11 @@ Text is laid out and rasterized with [glyphware](https://github.com/wamsoft/glyp
 from `KZPOCKET_DIR` / `GLYPHWARE_DIR` (default `../kzpocket`, `../glyphware`) or are fetched from GitHub. The PocketJS
 C SDK must be built from the fork that adds the text-measurement hook (`krkrz-text-provider` branch).
 Rebuild the sample UI with `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout>` (needs bun).
+
+Two ways to show the UI: `ui.draw(x, y, scale)` draws it directly (GPU build: into the current `gpu` target;
+GLES build: into the bound GL framebuffer, restoring GL state afterwards, so it can sit on top of WebGL / pixi.js),
+and `{ texture: true }` additionally runs the CPU rasterizer so the logical-size image is available as `ui.data`
+(RGBA) and, in the GLES build, as the WebGL texture `ui.texture`.
 
 ### Packaging / Release (Windows)
 
@@ -130,7 +137,7 @@ jsengine -quiet                # Warnings and errors only
 | libvpx | vcpkg | VP8 / VP9 video decoding (movie-player, optional via `JSENGINE_USE_MOVIE_PLAYER`) |
 | movie-player | FetchContent | WebM playback (wamsoft/movie-player) — VP8/VP9 + Vorbis/Opus via nestegg demux |
 | kzgpu | `../kzgpu` or FetchContent | SDL_GPU device / shader packs / 2D mesh renderer (GPU build only) |
-| kzpocket | `../kzpocket` or FetchContent | PocketJS embedding (GPU build with `JSENGINE_USE_POCKET` only) |
+| kzpocket | `../kzpocket` or FetchContent | PocketJS embedding (`JSENGINE_USE_POCKET` only) |
 | glyphware | `../glyphware` or FetchContent | Font engine for all text (Canvas2D via the ThorVG gw loader, PocketJS UIs) |
 | PocketJS C SDK | `JSENGINE_POCKET_SDK_DIR` | PocketJS runtime (with `JSENGINE_USE_POCKET` only; build from the fork's `krkrz-text-provider` branch) |
 
@@ -267,7 +274,8 @@ Self-contained samples launched with `-data samples/<name>` (independent from th
 - **`samples/gpu_hello/`** — tour of the `gpu` 2D API for the SDL_GPU build (`JSENGINE_RENDER=GPU`):
   rects, images, rotation, clipping, Canvas2D text overlay and a CPU-updated texture.
 - **`samples/pocket_hello/`** — a PocketJS UI (`ui/main.tsx`) running inside jsengine via `PocketUI`
-  (GPU build with `JSENGINE_USE_POCKET=ON`): keyboard focus / mouse, messages both ways.
+  (`JSENGINE_USE_POCKET=ON`, GLES or GPU build): keyboard focus / mouse, messages both ways; `T` switches between
+  direct drawing and the CPU texture in the GLES build.
 
 ```bash
 jsengine.exe -data samples/vrm_starter

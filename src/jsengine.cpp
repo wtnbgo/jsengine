@@ -1,10 +1,10 @@
 #include "jsengine.hpp"
-#include "app.hpp"
-#ifdef JSENGINE_RENDER_GPU
-#include "gpu2d.h"
 #ifdef JSENGINE_USE_POCKET
 #include "pocketui.h"
 #endif
+#include "app.hpp"
+#ifdef JSENGINE_RENDER_GPU
+#include "gpu2d.h"
 #else
 #include "webgl.h"
 #endif
@@ -2091,10 +2091,6 @@ bool JsEngine::init(int argc, char **argv) {
 #ifdef JSENGINE_RENDER_GPU
     // GPU 版: WebGL (gl) の代わりに 2D 描画 API (gpu) を登録
     gpu2d_bind(ctx_);
-#ifdef JSENGINE_USE_POCKET
-    // PocketJS の UI (PocketUI クラス)
-    pocketui_bind(ctx_);
-#endif
 #else
     // WebGL バインディング登録
     webgl_bind(ctx_);
@@ -2106,6 +2102,11 @@ bool JsEngine::init(int argc, char **argv) {
 
     // Canvas 2D API バインディング登録
     canvas2d_bind(ctx_);
+
+#ifdef JSENGINE_USE_POCKET
+    // PocketJS の UI (PocketUI クラス)
+    pocketui_bind(ctx_);
+#endif
 
 #ifdef JSENGINE_USE_MOVIE_PLAYER
     // WebM 動画再生 (MoviePlayer クラス) バインディング登録
