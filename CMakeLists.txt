@@ -39,8 +39,16 @@ option(JSENGINE_USE_REPL "Enable interactive console REPL and file-channel REPL"
 # 描画の系統: GLES (OpenGL ES 3.0 + WebGL バインド) / GPU (SDL_GPU + kzgpu、 GLES を使わない)
 set(JSENGINE_RENDER "GLES" CACHE STRING "Rendering backend: GLES or GPU")
 set_property(CACHE JSENGINE_RENDER PROPERTY STRINGS GLES GPU)
-# GPU のとき使う kzgpu (SDL_GPU 共通ライブラリ) のチェックアウト
+# GPU のとき使う kzgpu (SDL_GPU 共通ライブラリ)。 ローカルの checkout が無ければ GitHub (wamsoft/kzgpu) から取る
 set(KZGPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzgpu" CACHE PATH "kzgpu source directory (JSENGINE_RENDER=GPU)")
+set(JSENGINE_KZGPU_TAG "main" CACHE STRING "kzgpu git revision when fetched")
+# PocketJS の UI (kzpocket)。 GPU 版のみ。 PocketJS の C SDK (文字計測の口を足した fork でビルドしたもの) が要る
+option(JSENGINE_USE_POCKET "PocketJS UI via kzpocket (JSENGINE_RENDER=GPU only)" OFF)
+set(JSENGINE_POCKET_SDK_DIR "" CACHE PATH "PocketJS C SDK directory (JSENGINE_USE_POCKET)")
+set(KZPOCKET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzpocket" CACHE PATH "kzpocket source directory (fetched from GitHub if missing)")
+set(JSENGINE_KZPOCKET_TAG "main" CACHE STRING "kzpocket git revision when fetched")
+set(GLYPHWARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../glyphware" CACHE PATH "glyphware source directory (fetched from GitHub if missing)")
+set(JSENGINE_GLYPHWARE_TAG "main" CACHE STRING "glyphware git revision when fetched")
 option(JSENGINE_USE_MOVIE_PLAYER "Enable WebM video playback via movie-player module" ON)
 
 # ----------------------------------------------------
@@ -121,25 +129,28 @@ endif() # NOT JSENGINE_SDL_PROVIDED
 # ----------------------------------------------------
 
 if(JSENGINE_RENDER STREQUAL "GPU")
-	if(NOT EXISTS "${KZGPU_DIR}/CMakeLists.txt")
-		message(FATAL_ERROR "JSENGINE_RENDER=GPU needs kzgpu: set KZGPU_DIR (now ${KZGPU_DIR})")
-	endif()
 	# SDL3 は jsengine 側で用意済み (kzgpu はそれを使う)
 	set(KZGPU_FETCH_SDL3 OFF CACHE BOOL "" FORCE)
 	set(KZGPU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-	add_subdirectory("${KZGPU_DIR}" kzgpu_build)
+	if(EXISTS "${KZGPU_DIR}/CMakeLists.txt")
+		add_subdirectory("${KZGPU_DIR}" kzgpu_build)
+	else()
+		message(STATUS "kzgpu: ${KZGPU_DIR} not found, fetching wamsoft/kzgpu@${JSENGINE_KZGPU_TAG}")
+		FetchContent_Declare(kzgpu GIT_REPOSITORY https://github.com/wamsoft/kzgpu.git GIT_TAG ${JSENGINE_KZGPU_TAG})
+		FetchContent_MakeAvailable(kzgpu)
+	endif()
 else()
 	add_subdirectory(glad ${CMAKE_CURRENT_BINARY_DIR}/glad)
 endif()
 
 # ----------------------------------------------------
-# QuickJS-ng (vcpkg, または親プロジェクトの FetchContent)
+# QuickJS-ng (上流の固定リビジョンを FetchContent。cmake/quickjs_ng.cmake)
 # ----------------------------------------------------
 
 # 親プロジェクトが quickjs-ng を構築済みの場合 (例: jsengine_nx の ext/quickjs-ng)
-# は find_package をスキップ。
+# はそれを使う。
 if(NOT TARGET qjs AND NOT TARGET qjs::qjs)
-	find_package(qjs CONFIG REQUIRED)
+	include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/quickjs_ng.cmake)
 endif()
 
 # ----------------------------------------------------
@@ -173,6 +184,42 @@ endif()
 # は find_package をスキップする。
 if(NOT TARGET harfbuzz AND NOT TARGET harfbuzz::harfbuzz)
 	find_package(harfbuzz CONFIG REQUIRED)
+endif()
+
+# --- PocketJS UI (kzpocket + glyphware) ---
+if(JSENGINE_USE_POCKET)
+	if(NOT JSENGINE_RENDER STREQUAL "GPU")
+		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_RENDER=GPU")
+	endif()
+	if(NOT JSENGINE_POCKET_SDK_DIR)
+		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_POCKET_SDK_DIR (PocketJS C SDK)")
+	endif()
+	# glyphware (文字のシェイピング・ラスタライズ。 吉里吉里Z と同じフォントエンジン)。
+	# SDL が BUILD_SHARED_LIBS=ON をキャッシュに残すので、 このブロックの中は静的ライブラリで作る
+	set(BUILD_SHARED_LIBS OFF)
+	set(GLYPHWARE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	set(GLYPHWARE_INSTALL OFF CACHE BOOL "" FORCE)
+	if(EXISTS "${GLYPHWARE_DIR}/CMakeLists.txt")
+		add_subdirectory("${GLYPHWARE_DIR}" glyphware_build)
+	else()
+		message(STATUS "glyphware: ${GLYPHWARE_DIR} not found, fetching wamsoft/glyphware@${JSENGINE_GLYPHWARE_TAG}")
+		FetchContent_Declare(glyphware GIT_REPOSITORY https://github.com/wamsoft/glyphware.git GIT_TAG ${JSENGINE_GLYPHWARE_TAG})
+		FetchContent_MakeAvailable(glyphware)
+	endif()
+	# kzpocket は jsengine の qjs を使う (QuickJS を 2 つ入れない)
+	set(KZPOCKET_SDK_DIR "${JSENGINE_POCKET_SDK_DIR}" CACHE PATH "" FORCE)
+	set(KZPOCKET_QUICKJS_TARGET qjs CACHE STRING "" FORCE)
+	if(EXISTS "${KZPOCKET_DIR}/CMakeLists.txt")
+		add_subdirectory("${KZPOCKET_DIR}" kzpocket_build)
+	else()
+		message(STATUS "kzpocket: ${KZPOCKET_DIR} not found, fetching wamsoft/kzpocket@${JSENGINE_KZPOCKET_TAG}")
+		FetchContent_Declare(kzpocket GIT_REPOSITORY https://github.com/wamsoft/kzpocket.git GIT_TAG ${JSENGINE_KZPOCKET_TAG})
+		FetchContent_MakeAvailable(kzpocket)
+	endif()
+	if(NOT TARGET kzpocket_glyphware)
+		message(FATAL_ERROR "kzpocket_glyphware was not built (glyphware target missing)")
+	endif()
+	unset(BUILD_SHARED_LIBS)
 endif()
 
 # --- ThorVG ---
@@ -266,6 +313,9 @@ set(SOURCES
 
 if(JSENGINE_RENDER STREQUAL "GPU")
 	list(APPEND SOURCES src/gpu2d.cpp)
+	if(JSENGINE_USE_POCKET)
+		list(APPEND SOURCES src/pocketui.cpp)
+	endif()
 else()
 	list(APPEND SOURCES src/webgl.cpp)
 endif()
@@ -369,6 +419,11 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 if(JSENGINE_RENDER STREQUAL "GPU")
 	target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_RENDER_GPU)
 	target_link_libraries(${PROJECT_NAME} PRIVATE kzgpu::kzgpu)
+	if(JSENGINE_USE_POCKET)
+		target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_USE_POCKET)
+		target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pocket/host/export)
+		target_link_libraries(${PROJECT_NAME} PRIVATE kzpocket_glyphware)
+	endif()
 else()
 	target_link_libraries(${PROJECT_NAME} PRIVATE glad)
 endif()

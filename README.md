@@ -53,7 +53,22 @@ build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello -gpudriver di
   `createTexture` / `loadTexture`). Canvas2D (ThorVG) keeps working and is drawn with `gpu.drawTexture(canvas, x, y)`.
   `MoviePlayer` frames go through `GpuTexture.update(player.data)`. `captureScreen` works. `globalThis.__RENDER__`
   is `"gpu"` or `"gles"`. WebGL-based JS libraries (three.js, pixi.js) do not run in this mode.
-  kzgpu is not published yet; point `KZGPU_DIR` at a local checkout (default `../kzgpu`).
+  kzgpu ([wamsoft/kzgpu](https://github.com/wamsoft/kzgpu)) is taken from `KZGPU_DIR` (default `../kzgpu`) or
+  fetched from GitHub when that directory does not exist.
+
+#### PocketJS UI (`JSENGINE_USE_POCKET`, GPU build only)
+
+```bash
+cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU -DJSENGINE_USE_POCKET=ON       -DJSENGINE_POCKET_SDK_DIR=<PocketJS C SDK>
+build/x64-windows-gpu/Release/jsengine.exe -data samples/pocket_hello
+```
+
+Runs [PocketJS](https://github.com/wamsoft/pocketjs) UI packages (`.pkb`, written in TSX/Solid) through
+[kzpocket](https://github.com/wamsoft/kzpocket) and exposes them as the JS class `PocketUI` (see `manual.js`).
+Text is laid out and rasterized with [glyphware](https://github.com/wamsoft/glyphware). kzpocket and glyphware come
+from `KZPOCKET_DIR` / `GLYPHWARE_DIR` (default `../kzpocket`, `../glyphware`) or are fetched from GitHub. The PocketJS
+C SDK must be built from the fork that adds the text-measurement hook (`krkrz-text-provider` branch).
+Rebuild the sample UI with `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout>` (needs bun).
 
 ### Packaging / Release (Windows)
 
@@ -102,7 +117,7 @@ jsengine -quiet                # Warnings and errors only
 | SDL3 | FetchContent | Window management, input, file I/O |
 | SDL3_image | FetchContent | Image loading (BMP, JPG, PNG) |
 | GLAD | Local (glad/) | OpenGL ES 3.0 loader |
-| QuickJS-ng | vcpkg | JavaScript engine (ES2023) |
+| QuickJS-ng | FetchContent (pinned commit) | JavaScript engine (ES2023) |
 | miniaudio 0.11.25 | Local (src/audio/) | Audio engine (WAV, MP3, FLAC, OGG) |
 | ThorVG | FetchContent | 2D vector graphics (Canvas 2D API) |
 | FreeType / HarfBuzz | vcpkg | Multilingual text shaping (ThorVG FT loader) |
@@ -243,6 +258,8 @@ Self-contained samples launched with `-data samples/<name>` (independent from th
   Model PSDs are **not** in the repo — see `samples/anime25d/README.md`.
 - **`samples/gpu_hello/`** — tour of the `gpu` 2D API for the SDL_GPU build (`JSENGINE_RENDER=GPU`):
   rects, images, rotation, clipping, Canvas2D text overlay and a CPU-updated texture.
+- **`samples/pocket_hello/`** — a PocketJS UI (`ui/main.tsx`) running inside jsengine via `PocketUI`
+  (GPU build with `JSENGINE_USE_POCKET=ON`): keyboard focus / mouse, messages both ways.
 
 ```bash
 jsengine.exe -data samples/vrm_starter
@@ -259,7 +276,7 @@ This project is licensed under the [MIT License](LICENSE).
 |---------|---------|-------|
 | [SDL3](https://github.com/libsdl-org/SDL) | zlib License | Window management, input, file I/O |
 | [SDL3_image](https://github.com/libsdl-org/SDL_image) | zlib License | Image loading |
-| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT License | JavaScript engine (ES2023, via vcpkg) |
+| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | MIT License | JavaScript engine (ES2023) |
 | [GLAD](https://github.com/Dav1dde/glad) | MIT License / Public Domain | OpenGL ES 3.0 loader (bundled in glad/) |
 | [miniaudio](https://miniaud.io/) | MIT-0 / Public Domain | Audio engine (bundled in src/audio/) |
 | [ThorVG](https://www.thorvg.org/) | MIT License | 2D vector graphics |

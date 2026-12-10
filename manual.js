@@ -527,6 +527,26 @@ tex.release();                         // すぐ手放す (しなくても GC �
 // 利用例: samples/gpu_hello/main.js
 
 // ************************************************************
+// PocketJS の UI（グローバル PocketUI クラス、 GPU 版 + JSENGINE_USE_POCKET=ON のときだけ）
+// ************************************************************
+// PocketJS (TSX/Solid) でコンパイルした UI パッケージ (.pkb) を動かし、 gpu の描画先に描く。
+// 文字は glyphware (吉里吉里Z と同じフォントエンジン) で組む。 typeof PocketUI で有無を確かめる。
+var ui = new PocketUI("hello.pkb", { fonts: ["fonts/NotoSansJP-Regular.otf", ...] }); // fonts はフォールバックの順
+ui.width; ui.height;                   // UI の論理サイズ (ホスト契約 pocket/host/pocket.host.json: 640x360)
+// update(dt) の中で:
+ui.buttons = PocketUI.BUTTON_DOWN | PocketUI.BUTTON_CIRCLE;   // 押されているボタン (ビットの和)
+//   BUTTON_UP / DOWN / LEFT / RIGHT / CIRCLE (決定) / CROSS (取消) / START / SELECT
+ui.setPointer(x, y, down);             // UI の論理座標でのポインタ
+ui.tick();                             // 1 フレーム進める
+var line = ui.receive();               // UI から届いた JSON 1 行 (無ければ null)。 while で全部読む
+ui.post(JSON.stringify({ type: "state", value: {...} }));  // UI へ 1 行 (UI 側 connectOverlay の形)
+// render() の中で:
+ui.draw(x, y, scale);                  // 今の描画先 (gpu.setMatrix / setClipRect も効く) へ scale 倍で
+ui.stats;                              // 直近の draw の { items, vertices, skipped }
+ui.close();                            // すぐ手放す (しなくても GC で手放す)
+// 利用例: samples/pocket_hello/main.js (UI ソースは samples/pocket_hello/ui/、 tools/build_pocket_ui.ps1 で .pkb を作る)
+
+// ************************************************************
 // WebGL 2.0 互換 API（グローバル gl オブジェクト）
 // ************************************************************
 //
