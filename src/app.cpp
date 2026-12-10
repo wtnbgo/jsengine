@@ -3,6 +3,7 @@
 #include "webaudio.h"
 #include "webgamepad.h"
 #include "canvas2d.h"
+#include "screen.h"
 #include <string>
 #if defined(JSENGINE_USE_POCKET) && !defined(JSENGINE_RENDER_GPU)
 #include "gles_mesh2d.h"
@@ -289,11 +290,15 @@ void App::render()
 #else
     if (!window_ || !context_) return;
 
+    // ウィンドウが論理サイズと違う間は論理サイズのオフスクリーンへ描き、 拡大縮小して出す (screen.h)
+    screen_gles_begin_frame(window_);
+
     // JS の render() 関数を呼び出す
     if (jsEngine_) {
         jsEngine_->render();
     }
 
+    screen_gles_end_frame(window_);
     SDL_GL_SwapWindow(window_);
 #endif
 }

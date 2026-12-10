@@ -23,6 +23,26 @@ Shared by both: Canvas 2D (ThorVG, text by [glyphware](https://github.com/wamsof
 Status: Windows, Linux and macOS are validated (GLES and GPU builds, all demos). Release ZIPs are built by CI
 for Windows only. The Android presets exist but are not validated yet.
 
+## Screenshots
+
+**PocketJS UI** (PocketUI, `samples/pocket_showcase/` = Demo 14 / GPU Demo 9, and the `Tab` demo menu)
+
+| | |
+|---|---|
+| ![PocketJS showcase: home](docs/images/pocketjs_showcase.png) | ![PocketJS showcase: status gauges](docs/images/pocketjs_status.png) |
+| ![PocketJS showcase: settings](docs/images/pocketjs_settings.png) | ![PocketJS demo menu](docs/images/pocketjs_demo_menu.png) |
+
+**Effects** (Demo 12: pixi.ui FancyButton + tweedle.js, ripple / toast / bounce / scene fade)
+
+![Fancy UI showcase](docs/images/fancy_ui.png)
+
+**Text** (Demo 3: Canvas2D text through glyphware — font families, CJK / emoji fallback, stroke / transform)
+
+| | |
+|---|---|
+| ![Canvas2D text: fonts and sizes](docs/images/canvas2d_text_fonts.png) | ![Canvas2D text: multilingual](docs/images/canvas2d_text_multilingual.png) |
+| ![Canvas2D text: stroke and transform](docs/images/canvas2d_text_stroke.png) | |
+
 ## Quick start (Windows)
 
 Prerequisites: CMake 3.22+, Ninja, Visual Studio 2022 (MSVC), [vcpkg](https://vcpkg.io/) with `VCPKG_ROOT` set.
@@ -53,6 +73,9 @@ silicon). For the GPU build use the preset of your OS with `-B build/<preset>-gp
   macOS presets use the overlay triplets in `cmake/vcpkg-triplets/` (everything static, ANGLE as a dylib); the
   post-build step copies `libEGL` / `libGLESv2` next to the executable and the app points SDL at them.
 - **Linux GLES** uses the system EGL / GLES (Mesa). SDL_image links vcpkg's static libpng directly.
+- If the window manager resizes the window (or it is maximized), the screen keeps its logical size (1280x720 by
+  default, `window.resizeTo` changes it) and is scaled to fit with black bars; mouse / touch coordinates are
+  mapped back to logical coordinates.
 - PocketUI packages can be rebuilt with `tools/build_pocket_ui.sh <pocketjs checkout> [ui dir] [out.pkb]`.
 
 Validated on Ubuntu 26.04 (Mesa, Intel Xe; Wayland) and macOS 15 (Intel).

@@ -30,6 +30,7 @@
 
 #include "gpu2d.h"
 #include "canvas2d.h"
+#include "screen.h"
 #include "jsengine.hpp"
 #include "GpuDevice.h"
 #include "GpuDeviceSDL.h"
@@ -108,8 +109,8 @@ void destroy_screen() {
 }
 
 bool ensure_screen() {
-    int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(g->window, &w, &h);
+    // 画面用オフスクリーンは論理サイズで作る (ウィンドウの実サイズとは別。 出すときに拡大縮小する。 screen.h)
+    int w = screen_logical_width(), h = screen_logical_height();
     if (w <= 0 || h <= 0) return false;
     if (g->screen && g->sw == (uint32_t)w && g->sh == (uint32_t)h) return true;
     destroy_screen();
@@ -476,14 +477,10 @@ JSValue js_loadTexture(JSContext *ctx, JSValueConst, int argc, JSValueConst *arg
 }
 
 JSValue js_get_width(JSContext *ctx, JSValueConst, int, JSValueConst *) {
-    int w = 0, h = 0;
-    if (g) SDL_GetWindowSizeInPixels(g->window, &w, &h);
-    return JS_NewInt32(ctx, w);
+    return JS_NewInt32(ctx, screen_logical_width());
 }
 JSValue js_get_height(JSContext *ctx, JSValueConst, int, JSValueConst *) {
-    int w = 0, h = 0;
-    if (g) SDL_GetWindowSizeInPixels(g->window, &w, &h);
-    return JS_NewInt32(ctx, h);
+    return JS_NewInt32(ctx, screen_logical_height());
 }
 
 // 数の並び (TypedArray / ArrayBuffer / Array) を読む
@@ -715,7 +712,13 @@ void gpu2d_end_frame() {
     g->dev->Submit();
     SDL_SetRenderDrawColor(g->renderer, 0, 0, 0, 255);
     SDL_RenderClear(g->renderer);
-    if (g->screenWrap) SDL_RenderTexture(g->renderer, g->screenWrap, nullptr, nullptr);
+    if (g->screenWrap) {
+        // 縦横比を保ってウィンドウに収める (論理サイズと同じなら等倍)
+        SDL_FRect dst = screen_fit_rect(g->window);
+        bool same = (dst.w == (float)g->sw && dst.h == (float)g->sh);
+        SDL_SetTextureScaleMode(g->screenWrap, same ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+        SDL_RenderTexture(g->renderer, g->screenWrap, nullptr, &dst);
+    }
     SDL_RenderPresent(g->renderer);
 }
 

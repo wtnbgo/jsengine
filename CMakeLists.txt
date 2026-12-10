@@ -317,6 +317,7 @@ find_package(OpusFile CONFIG QUIET)
 
 set(SOURCES
 	src/app.cpp
+	src/screen.cpp
 	src/jsengine.cpp
 	src/webaudio.cpp
 	src/webgamepad.cpp

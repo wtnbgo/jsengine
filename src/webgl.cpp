@@ -6,6 +6,7 @@
  */
 
 #include "webgl.h"
+#include "screen.h"
 #include "glad/gles2.h"
 #include <quickjs.h>
 #include <SDL3/SDL.h>
@@ -879,6 +880,8 @@ static JSValue js_isFramebuffer(JSContext *ctx, JSValueConst this_val, int argc,
 static JSValue js_bindFramebuffer(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
     GLenum target = (GLenum)arg_uint(ctx, argv[0]);
     GLuint fb = get_gl_object_id_uint(ctx, argv[1]);
+    // null = 既定のフレームバッファ。 ウィンドウが論理サイズと違う間はオフスクリーン (screen.h)
+    if (fb == 0) fb = screen_default_fbo();
     glBindFramebuffer(target, fb);
     return JS_UNDEFINED;
 }
@@ -1482,6 +1485,13 @@ static JSValue js_getParameter(JSContext *ctx, JSValueConst this_val, int argc, 
     case GL_ARRAY_BUFFER_BINDING:
     case GL_ELEMENT_ARRAY_BUFFER_BINDING:
     case GL_FRAMEBUFFER_BINDING:
+    case GL_READ_FRAMEBUFFER_BINDING:
+    {
+        // 既定のフレームバッファ (オフスクリーンのときも) は null
+        GLint v = 0; glGetIntegerv(pname, &v);
+        if (v == 0 || (GLuint)v == screen_default_fbo()) return JS_NULL;
+        return create_gl_object_uint(ctx, (GLuint)v);
+    }
     case GL_RENDERBUFFER_BINDING:
     case GL_TEXTURE_BINDING_2D:
     case GL_TEXTURE_BINDING_CUBE_MAP:

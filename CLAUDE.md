@@ -56,7 +56,7 @@ The Makefile auto-selects the preset based on OS: `x64-windows`, `x64-linux`, or
 - **GNU ld の並び順**: PocketJS のランタイム (アーカイブ) は kzpocket の `pocket_host_alloc / free / panic` を呼ぶ。 kzpocket 側でアーカイブを IMPORTED ターゲットにし `INTERFACE_LINK_LIBRARIES kzpocket` で循環させてある (Linux で未定義参照になるため)。
 - ファイル名の大文字小文字に注意 (`glad/CMakeLists.txt` は以前 `CMakelists.txt` で Linux で見つからなかった)。
 - `.pkb` の作り直しは `tools/build_pocket_ui.sh <pocketjs> [ui dir] [out.pkb]` (`build_pocket_ui.ps1` と同じ手順、 `@pocketjs/framework` は symlink)。
-- Linux でウィンドウマネージャが 1280x720 より小さく縮めると、 描画は 1280x720 前提のままでずれる (リサイズ追従は未対応)。
+- ウィンドウマネージャがウィンドウを 1280x720 以外にしても、 描画は論理サイズのまま縦横比を保って拡大縮小して出す (`src/screen.cpp`、 下の Architecture)。 以前は Linux で縮められると描画がずれていた。
 
 ### Developer options
 
@@ -96,6 +96,7 @@ cmake --build build/x64-windows --config Release
 - `src/pocketui.h` / `src/pocketui.cpp` (`JSENGINE_USE_POCKET` のみ) — JS クラス `PocketUI` (kzpocket の PocketView + GlyphwareTextSource)。 詳細は上の「Rendering backend」。
 - `src/gles_mesh2d.h` / `src/gles_mesh2d.cpp` (GLES 版 + `JSENGINE_USE_POCKET` のみ) — kzgpu 関数表の 2D メッシュ部分を GLES 3.0 で実装したもの。 PocketUI の GLES 版の描画に使う。
 - `src/app.hpp` / `src/app.cpp` — `App` singleton class owning the SDL window, OpenGL ES context, and JsEngine. Provides `init()`, `update(delta)`, `render()`, and `handleEvent()` methods.
+- `src/screen.h` / `src/screen.cpp` — **画面の論理サイズ** (既定 1280x720、 `window.resizeTo` で変わる) をウィンドウの実サイズと切り離す。 ウィンドウが違う大きさ (ウィンドウマネージャが縮めた・最大化・HiDPI) のときは縦横比を保って拡大縮小し余白は黒。 GLES 版はその間だけ論理サイズの FBO (RGBA8 + DEPTH24_STENCIL8 の renderbuffer) を「既定のフレームバッファ」にし (`screen_gles_begin_frame` / `end_frame` が app.cpp の render を挟む、 終わりに `glBlitFramebuffer` で写す。 触る状態は保存して戻す)、 同じ大きさなら直接描く。 WebGL の `bindFramebuffer(null)` は `screen_default_fbo()` に置き換え、 `getParameter(FRAMEBUFFER_BINDING)` はそれを null で返す。 `captureScreen` は論理サイズで既定のフレームバッファを読む。 GPU 版は gpu2d の画面用オフスクリーンを論理サイズで作り `screen_fit_rect` に描く (`gpu.width/height` も論理サイズ)。 マウス・ホイール・タッチの座標と移動量は `screen_window_to_logical` で論理座標に直して JS に渡す。
 - `src/jsengine.hpp` / `src/jsengine.cpp` — `JsEngine` class. Manages the QuickJS runtime/context, JS file loading (via SDL_LoadFile), lifecycle calls (update/render/done), and browser-compatible input event dispatch (addEventListener/removeEventListener)。マウスは `mousedown/up/move` と並行して `pointerdown/up/move`、タッチは `touchstart/move/end/cancel` と並行して `pointerdown/move/up/cancel` をネイティブ発火 (pointerId, pointerType "mouse"/"touch", pressure, isPrimary 等)。pointerover/out/leave/enter/upoutside は未発火。
 - `src/webgl.h` / `src/webgl.cpp` — WebGL 2.0 compatible bindings mapping to GLES 3.0. Registers `gl` global and `WebGL2RenderingContext`.
 - `src/webaudio.h` / `src/webaudio.cpp` — Web Audio API bindings。AudioContext + AudioBufferSourceNode + GainNode + AudioBuffer + `decodeAudioData(arrayBuffer)` + **AudioGroup (jsengine 拡張)** を提供。`createBufferSource(path)` の path 引数はファイル直接ロードする jsengine 拡張で従来コードと互換。`webaudio_update(deltaMs)` を毎フレーム呼び `AudioContext.currentTime` を進めて gain ramp と再生終了の延命解除を反映 (旧 `webaudio_gc()` は互換用ラッパ)。

@@ -3,6 +3,7 @@
 #include "pocketui.h"
 #endif
 #include "app.hpp"
+#include "screen.h"
 #ifdef JSENGINE_RENDER_GPU
 #include "gpu2d.h"
 #else
@@ -435,12 +436,12 @@ static JSValue native_windowResize(JSContext *ctx, JSValueConst this_val, int ar
     SDL_Window *win = app ? app->getWindow() : nullptr;
     if (!win) return JS_UNDEFINED;
 
+    // 画面の論理サイズを変え、 ウィンドウもその大きさにする (ウィンドウマネージャが違う大きさに
+    // したときは論理サイズのまま拡大縮小して出す。 screen.h)
+    screen_set_logical_size(w, h);
     SDL_SetWindowSize(win, w, h);
-    // OpenGL のドローバブルサイズ (HiDPI ピクセル) に viewport を合わせる
-    int dw = w, dh = h;
-    SDL_GetWindowSizeInPixels(win, &dw, &dh);
 #ifndef JSENGINE_RENDER_GPU
-    glViewport(0, 0, dw, dh);
+    glViewport(0, 0, w, h);
 #endif
     return JS_UNDEFINED;
 }
@@ -1631,13 +1632,22 @@ static JSValue captureScreen_native(JSContext *ctx, JSValueConst this_val, int a
     SDL_Window *w = app->getWindow();
     if (!w) return JS_ThrowInternalError(ctx, "captureScreen: no window");
 
-    int W = 0, H = 0;
-    SDL_GetWindowSizeInPixels(w, &W, &H);
+    // 既定のフレームバッファ (ウィンドウが論理サイズと違う間はオフスクリーン) を論理サイズで読む
+    int W = screen_logical_width(), H = screen_logical_height();
+    if (screen_default_fbo() == 0) {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(w, &pw, &ph);
+        W = SDL_min(W, pw); H = SDL_min(H, ph);
+    }
     if (W <= 0 || H <= 0) return JS_ThrowInternalError(ctx, "captureScreen: bad window size");
 
     std::vector<uint8_t> raw((size_t)W * H * 4);
+    GLint prevRead = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, screen_default_fbo());
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prevRead);
 
     // OpenGL は左下原点。 PNG は左上原点なので Y 反転してコピー。
     std::vector<uint8_t> flip((size_t)W * H * 4);
@@ -2693,6 +2703,16 @@ JSValue JsEngine::pushMouseEvent(const SDL_Event *event, const char *type) {
         JS_SetPropertyStr(ctx_, obj, "movementX", JS_NewFloat64(ctx_, 0));
         JS_SetPropertyStr(ctx_, obj, "movementY", JS_NewFloat64(ctx_, 0));
     }
+    // ウィンドウ座標 → 論理座標 (ウィンドウが論理サイズと違う大きさのとき。 screen.h)
+    {
+        SDL_Window *win = SDL_GetWindowFromID(event->type == SDL_EVENT_MOUSE_MOTION ? event->motion.windowID : event->button.windowID);
+        screen_window_to_logical(win, (float)cx, (float)cy, &cx, &cy);
+        if (event->type == SDL_EVENT_MOUSE_MOTION) {
+            double s = screen_window_scale_to_logical(win);
+            JS_SetPropertyStr(ctx_, obj, "movementX", JS_NewFloat64(ctx_, event->motion.xrel * s));
+            JS_SetPropertyStr(ctx_, obj, "movementY", JS_NewFloat64(ctx_, event->motion.yrel * s));
+        }
+    }
     // ブラウザ MouseEvent 互換: clientX/Y, pageX/Y, screenX/Y, offsetX/Y, x/y を全部同値で埋める
     // (jsengine ではスクロール / オフセット親要素は無いので同じ値で OK)
     JS_SetPropertyStr(ctx_, obj, "clientX", JS_NewFloat64(ctx_, cx));
@@ -2731,10 +2751,12 @@ JSValue JsEngine::pushWheelEvent(const SDL_Event *event) {
     JS_SetPropertyStr(ctx_, obj, "deltaY", JS_NewFloat64(ctx_, -w.y * dirMul * 100.0)); // ブラウザは下方向が正
     JS_SetPropertyStr(ctx_, obj, "deltaZ", JS_NewFloat64(ctx_, 0));
 
-    JS_SetPropertyStr(ctx_, obj, "clientX", JS_NewFloat64(ctx_, w.mouse_x));
-    JS_SetPropertyStr(ctx_, obj, "clientY", JS_NewFloat64(ctx_, w.mouse_y));
-    JS_SetPropertyStr(ctx_, obj, "pageX",   JS_NewFloat64(ctx_, w.mouse_x));
-    JS_SetPropertyStr(ctx_, obj, "pageY",   JS_NewFloat64(ctx_, w.mouse_y));
+    double mx = 0, my = 0;
+    screen_window_to_logical(SDL_GetWindowFromID(w.windowID), w.mouse_x, w.mouse_y, &mx, &my);
+    JS_SetPropertyStr(ctx_, obj, "clientX", JS_NewFloat64(ctx_, mx));
+    JS_SetPropertyStr(ctx_, obj, "clientY", JS_NewFloat64(ctx_, my));
+    JS_SetPropertyStr(ctx_, obj, "pageX",   JS_NewFloat64(ctx_, mx));
+    JS_SetPropertyStr(ctx_, obj, "pageY",   JS_NewFloat64(ctx_, my));
 
     // deltaMode: 0 = DOM_DELTA_PIXEL
     JS_SetPropertyStr(ctx_, obj, "deltaMode", JS_NewInt32(ctx_, 0));
@@ -2763,8 +2785,9 @@ JSValue JsEngine::pushTouchEvent(const SDL_Event *event, const char *type) {
     if (window) {
         SDL_GetWindowSize(window, &winW, &winH);
     }
-    float px = t.x * winW;
-    float py = t.y * winH;
+    // ウィンドウ座標 → 論理座標 (screen.h)
+    double px = 0, py = 0;
+    screen_window_to_logical(window, t.x * winW, t.y * winH, &px, &py);
 
     // touches 配列（簡易: 現在のタッチ1つ分）
     JSValue touchArr = JS_NewArray(ctx_);
@@ -2837,8 +2860,9 @@ JSValue JsEngine::pushPointerEventFromTouch(const SDL_Event *event, const char *
     int winW = 1, winH = 1;
     SDL_Window *window = SDL_GetWindowFromID(t.windowID);
     if (window) SDL_GetWindowSize(window, &winW, &winH);
-    double px = t.x * winW;
-    double py = t.y * winH;
+    double px = 0, py = 0;
+    screen_window_to_logical(window, t.x * winW, t.y * winH, &px, &py);
+    double ts = screen_window_scale_to_logical(window);
 
     JS_SetPropertyStr(ctx_, obj, "type",        JS_NewString(ctx_, type));
     JS_SetPropertyStr(ctx_, obj, "clientX",     JS_NewFloat64(ctx_, px));
@@ -2847,8 +2871,8 @@ JSValue JsEngine::pushPointerEventFromTouch(const SDL_Event *event, const char *
     JS_SetPropertyStr(ctx_, obj, "screenY",     JS_NewFloat64(ctx_, py));
     JS_SetPropertyStr(ctx_, obj, "pageX",       JS_NewFloat64(ctx_, px));
     JS_SetPropertyStr(ctx_, obj, "pageY",       JS_NewFloat64(ctx_, py));
-    JS_SetPropertyStr(ctx_, obj, "movementX",   JS_NewFloat64(ctx_, t.dx * winW));
-    JS_SetPropertyStr(ctx_, obj, "movementY",   JS_NewFloat64(ctx_, t.dy * winH));
+    JS_SetPropertyStr(ctx_, obj, "movementX",   JS_NewFloat64(ctx_, t.dx * winW * ts));
+    JS_SetPropertyStr(ctx_, obj, "movementY",   JS_NewFloat64(ctx_, t.dy * winH * ts));
     JS_SetPropertyStr(ctx_, obj, "button",      JS_NewInt32(ctx_, 0));
     bool isUp = (event->type == SDL_EVENT_FINGER_UP || event->type == SDL_EVENT_FINGER_CANCELED);
     JS_SetPropertyStr(ctx_, obj, "buttons",     JS_NewUint32(ctx_, isUp ? 0u : 1u));

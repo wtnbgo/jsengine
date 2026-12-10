@@ -49,6 +49,11 @@
 // 付属デモ: data/main.js が __RENDER__ を見て main_gpu.js を読む。 Tab で PocketJS のデモメニュー。
 // 画像・フォント・音・ライブラリ・PocketJS の UI (data/pocket/) は GLES 版と GPU 版で共有。
 //
+// 画面の大きさ: JS から見える画面は論理サイズ (既定 1280x720、 window.resizeTo(w, h) で変える。
+//   window.innerWidth / innerHeight もこの値)。 ウィンドウマネージャがウィンドウを違う大きさにしたり
+//   最大化したりしても、 描画は論理サイズのまま縦横比を保って拡大縮小して出す (余白は黒)。
+//   マウス・タッチの clientX / clientY は論理座標で届く。
+//
 // どちらの版で動いているか:
 if (globalThis.__RENDER__ === "gpu") { /* gpu がある */ }
 // 両方で動くコードを書くなら __RENDER__ で分ける (描画以外の API は共通)。
