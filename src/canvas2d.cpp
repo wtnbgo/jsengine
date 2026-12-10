@@ -884,9 +884,11 @@ static JSValue ctx_drawImage(JSContext *ctx, JSValueConst this_val, int argc, JS
         JSValue dataVal = JS_GetPropertyStr(ctx, argv[0], "data");
         bufPtr = JS_GetArrayBuffer(ctx, &bufSz, dataVal);
         if (!bufPtr) {
+            JS_FreeValue(ctx, JS_GetException(ctx));   // ArrayBuffer でない (例外を残さない)
             JS_FreeValue(ctx, dataVal);
             dataVal = JS_GetPropertyStr(ctx, argv[0], "_data");
             bufPtr = JS_GetArrayBuffer(ctx, &bufSz, dataVal);
+            if (!bufPtr) JS_FreeValue(ctx, JS_GetException(ctx));
         }
         // ローカルにコピー（GC によるポインタ無効化を防止）
         if (bufPtr && bufSz >= (size_t)(srcW * srcH * 4)) {
@@ -994,10 +996,13 @@ static const uint8_t* get_pixel_buffer(JSContext *ctx, JSValueConst dataVal, siz
                 *out_size = length;
                 return buf + offset;
             }
+        } else {
+            JS_FreeValue(ctx, JS_GetException(ctx));   // TypedArray でない (例外を残さない)
         }
     }
     size_t buf_size = 0;
     const uint8_t *buf = JS_GetArrayBuffer(ctx, &buf_size, dataVal);
+    if (!buf) JS_FreeValue(ctx, JS_GetException(ctx));
     if (buf) { *out_size = buf_size; return buf; }
     return nullptr;
 }

@@ -49,6 +49,32 @@
             }
         },
         {
+            "name": "x64-macos",
+            "displayName": "for macOS x64 (Intel)",
+            "description": "macOS x64 build",
+            "inherits": "default",
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES":"x86_64",
+                "VCPKG_TARGET_TRIPLET":"x64-osx",
+                "VCPKG_CRT_LINKAGE":"dynamic",
+                "VCPKG_LIBRARY_LINKAGE":"static",
+                "VCPKG_OVERLAY_TRIPLETS":"${sourceDir}/cmake/vcpkg-triplets"
+            }
+        },
+        {
+            "name": "arm64-macos",
+            "displayName": "for macOS arm64 (Apple Silicon)",
+            "description": "macOS arm64 build",
+            "inherits": "default",
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES":"arm64",
+                "VCPKG_TARGET_TRIPLET":"arm64-osx",
+                "VCPKG_CRT_LINKAGE":"dynamic",
+                "VCPKG_LIBRARY_LINKAGE":"static",
+                "VCPKG_OVERLAY_TRIPLETS":"${sourceDir}/cmake/vcpkg-triplets"
+            }
+        },
+        {
             "name": "android",
             "displayName": "for android",
             "inherits": "default",
@@ -95,6 +121,14 @@
         {
             "name": "x64-linux",
             "configurePreset": "x64-linux"
+        },
+        {
+            "name": "x64-macos",
+            "configurePreset": "x64-macos"
+        },
+        {
+            "name": "arm64-macos",
+            "configurePreset": "arm64-macos"
         },
         {
             "name": "arm64-android",

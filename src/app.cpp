@@ -3,6 +3,7 @@
 #include "webaudio.h"
 #include "webgamepad.h"
 #include "canvas2d.h"
+#include <string>
 #if defined(JSENGINE_USE_POCKET) && !defined(JSENGINE_RENDER_GPU)
 #include "gles_mesh2d.h"
 #endif
@@ -51,6 +52,22 @@ bool App::init(int argc, char *argv[])
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
+
+#if !defined(JSENGINE_RENDER_GPU) && defined(JSENGINE_ANGLE_GLES_LIB) && defined(JSENGINE_ANGLE_EGL_LIB)
+    // macOS: OpenGL ES は実行ファイルの隣に置いた ANGLE (Metal) で出す。 SDL は既定でライブラリ名だけで
+    // dlopen するので、 絶対パスをヒントで渡す (ウィンドウ / コンテキストを作る前に要る)
+    if (const char *base = SDL_GetBasePath()) {
+        std::string gles = std::string(base) + JSENGINE_ANGLE_GLES_LIB;
+        std::string egl = std::string(base) + JSENGINE_ANGLE_EGL_LIB;
+        if (SDL_GetPathInfo(gles.c_str(), nullptr) && SDL_GetPathInfo(egl.c_str(), nullptr)) {
+            SDL_SetHint(SDL_HINT_OPENGL_LIBRARY, gles.c_str());
+            SDL_SetHint(SDL_HINT_EGL_LIBRARY, egl.c_str());
+            SDL_Log("ANGLE: %s", gles.c_str());
+        } else {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "ANGLE libraries not found in %s", base);
+        }
+    }
 #endif
 
     // ウィンドウ生成

@@ -20,8 +20,8 @@ Shared by both: Canvas 2D (ThorVG, text by [glyphware](https://github.com/wamsof
 [kzpocket](https://github.com/wamsoft/kzpocket). `globalThis.__RENDER__` tells scripts which flavour they run on
 (`"gles"` / `"gpu"`).
 
-Status: Windows is the validated platform (release ZIPs are built by CI). Linux / macOS / Android presets exist
-but are not validated yet.
+Status: Windows, Linux and macOS are validated (GLES and GPU builds, all demos). Release ZIPs are built by CI
+for Windows only. The Android presets exist but are not validated yet.
 
 ## Quick start (Windows)
 
@@ -41,6 +41,21 @@ cmake --build build/x64-windows-gpu --config Release
 build/x64-windows-gpu/Release/jsengine.exe                      # Vulkan (default)
 build/x64-windows-gpu/Release/jsengine.exe -gpudriver direct3d12
 ```
+
+## Linux / macOS
+
+Same prerequisites minus MSVC (a C++17 compiler, CMake, Ninja, vcpkg with `VCPKG_ROOT`; bun + Rust for PocketUI).
+`make prebuild && make build && make run` works the same way (`x64-linux`, `x64-macos`, or `arm64-macos` on Apple
+silicon). For the GPU build use the preset of your OS with `-B build/<preset>-gpu -DJSENGINE_RENDER=GPU`
+(Vulkan on Linux, Metal on macOS).
+
+- **macOS GLES** runs on [ANGLE](https://chromium.googlesource.com/angle/angle) (Metal backend) from vcpkg. The
+  macOS presets use the overlay triplets in `cmake/vcpkg-triplets/` (everything static, ANGLE as a dylib); the
+  post-build step copies `libEGL` / `libGLESv2` next to the executable and the app points SDL at them.
+- **Linux GLES** uses the system EGL / GLES (Mesa). SDL_image links vcpkg's static libpng directly.
+- PocketUI packages can be rebuilt with `tools/build_pocket_ui.sh <pocketjs checkout> [ui dir] [out.pkb]`.
+
+Validated on Ubuntu 26.04 (Mesa, Intel Xe; Wayland) and macOS 15 (Intel).
 
 ## Writing a program
 
@@ -137,7 +152,8 @@ const ui = new PocketUI("pocket/showcase.pkb", { fonts: ["Noto Sans JP"] });
 - How to build screens: **[`docs/pocketjs_guide.md`](docs/pocketjs_guide.md)**.
 - Samples: `samples/pocket_hello/` (minimal), `samples/pocket_showcase/` (a richer UI: tabs, arc gauges, sliders,
   switches, dialogs, toasts, animation), plus the demo menu. `data/utils/pocket_app.js` wraps the input / message boilerplate.
-- Rebuild a UI package: `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout> -Ui <ui dir> -Out <file.pkb>`.
+- Rebuild a UI package: `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout> -Ui <ui dir> -Out <file.pkb>`
+  (Linux / macOS: `tools/build_pocket_ui.sh <pocketjs checkout> [ui dir] [out.pkb]`).
 - GLES build: `ui.draw` renders through a small GLES implementation of the kzgpu mesh table and restores GL state,
   so it can be layered over WebGL / pixi.js. `{ texture: true }` also exposes the CPU-rasterized UI as `ui.data`
   and (GLES) `ui.texture`.
@@ -174,7 +190,7 @@ Launched with `-data samples/<name>`:
 | `USE_LOCAL_THORVG` | `OFF` | build ThorVG from `../thorvg` instead of fetching `wtnbgo/thorvg` (branch `cmake`) |
 | `KZGPU_DIR` / `KZPOCKET_DIR` / `GLYPHWARE_DIR` / `POCKETJS_DIR` | `../<name>` | local checkouts; fetched from GitHub when missing |
 
-Presets: `x64-windows`, `x64-linux`, `x64-macos`, `arm64-android`, `x64-android` (`make` picks one per OS;
+Presets: `x64-windows`, `x64-linux`, `x64-macos`, `arm64-macos`, `arm64-android`, `x64-android` (`make` picks one per OS;
 override with `PRESET=<name>`).
 
 ### Dependencies
@@ -184,6 +200,7 @@ override with `PRESET=<name>`).
 | SDL3 / SDL3_image | FetchContent | Window, input, file I/O, audio device, image loading |
 | QuickJS-ng | FetchContent (pinned commit) | JavaScript engine (ES2023) |
 | GLAD | Local (`glad/`) | OpenGL ES 3.0 loader (GLES build) |
+| ANGLE | vcpkg (macOS only) | OpenGL ES 3.0 on Metal (macOS GLES build) |
 | kzgpu | `../kzgpu` or FetchContent | SDL_GPU device, shader packs, 2D mesh renderer (GPU build) |
 | ThorVG | FetchContent (`wtnbgo/thorvg`) | Canvas 2D vector rendering (text through its glyphware loader) |
 | glyphware | `../glyphware` or FetchContent | Font engine for all text (Canvas2D and PocketUI) |

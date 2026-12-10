@@ -34,6 +34,16 @@ static GLuint get_gl_object_id_uint(JSContext *ctx, JSValueConst val) {
     return ret;
 }
 
+// delete* 用: id を取り出して、 オブジェクトの _id を 0 にする。 WebGL では削除済みのオブジェクトを
+// もう一度消しても何も起きないが、 GL の名前は使い回されるので、 古い id のまま glDelete* を呼ぶと
+// 同じ名前を受け取った別のオブジェクトを消してしまう (Mesa はすぐ使い回す)。
+// 削除後に bind などで使われても 0 になるだけにする
+static GLuint take_gl_object_id_uint(JSContext *ctx, JSValueConst val) {
+    GLuint ret = get_gl_object_id_uint(ctx, val);
+    if (ret && JS_IsObject(val)) JS_SetPropertyStr(ctx, val, "_id", JS_NewUint32(ctx, 0));
+    return ret;
+}
+
 static JSValue create_gl_object_int(JSContext *ctx, GLint id) {
     if (id < 0) return JS_NULL;
     JSValue obj = JS_NewObject(ctx);
@@ -70,10 +80,15 @@ static void* qjs_get_buffer(JSContext *ctx, JSValueConst val, size_t *out_size) 
                 if (out_size) *out_size = length;
                 return buf + offset;
             }
+        } else {
+            // TypedArray でなかった (ArrayBuffer や Array)。 投げられた例外を片付けておかないと、
+            // 後で関係の無い所で "not a TypedArray" として表に出る
+            JS_FreeValue(ctx, JS_GetException(ctx));
         }
-        // Try plain ArrayBuffer
+        // Try plain ArrayBuffer (違えば例外になるので片付ける)
         size_t buf_size = 0;
         uint8_t *buf = JS_GetArrayBuffer(ctx, &buf_size, val);
+        if (!buf) JS_FreeValue(ctx, JS_GetException(ctx));
         if (buf) {
             if (out_size) *out_size = buf_size;
             return buf;
@@ -234,7 +249,8 @@ static JSValue js_createShader(JSContext *ctx, JSValueConst this_val, int argc, 
 }
 
 static JSValue js_deleteShader(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint shader = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint shader = take_gl_object_id_uint(ctx, argv[0]);
+    if (!shader) return JS_UNDEFINED;
     glDeleteShader(shader);
     return JS_UNDEFINED;
 }
@@ -296,7 +312,8 @@ static JSValue js_createProgram(JSContext *ctx, JSValueConst this_val, int argc,
 }
 
 static JSValue js_deleteProgram(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint program = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint program = take_gl_object_id_uint(ctx, argv[0]);
+    if (!program) return JS_UNDEFINED;
     glDeleteProgram(program);
     return JS_UNDEFINED;
 }
@@ -437,7 +454,8 @@ static JSValue js_createBuffer(JSContext *ctx, JSValueConst this_val, int argc, 
 }
 
 static JSValue js_deleteBuffer(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteBuffers(1, &id);
     return JS_UNDEFINED;
 }
@@ -523,7 +541,8 @@ static JSValue js_createTexture(JSContext *ctx, JSValueConst this_val, int argc,
 }
 
 static JSValue js_deleteTexture(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteTextures(1, &id);
     return JS_UNDEFINED;
 }
@@ -846,7 +865,8 @@ static JSValue js_createFramebuffer(JSContext *ctx, JSValueConst this_val, int a
 }
 
 static JSValue js_deleteFramebuffer(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteFramebuffers(1, &id);
     return JS_UNDEFINED;
 }
@@ -890,7 +910,8 @@ static JSValue js_createRenderbuffer(JSContext *ctx, JSValueConst this_val, int 
 }
 
 static JSValue js_deleteRenderbuffer(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteRenderbuffers(1, &id);
     return JS_UNDEFINED;
 }
@@ -954,7 +975,8 @@ static JSValue js_createVertexArray(JSContext *ctx, JSValueConst this_val, int a
 }
 
 static JSValue js_deleteVertexArray(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteVertexArrays(1, &id);
     return JS_UNDEFINED;
 }
@@ -1089,68 +1111,37 @@ static JSValue js_uniform4f(JSContext *ctx, JSValueConst this_val, int argc, JSV
 // pixi v4 (PIXI.glCore の uniform setter) は sampler2D[] 等を plain JS Array で渡してくる。
 // TypedArray / ArrayBuffer に加えて Array も受け付けないと、uSamplers[] が default 0 のままになり
 // MultiTexture sprite shader で全 sampler が TEXTURE0 を sampling して描画が壊れる。
-#define DEFINE_UNIFORM_FV(name, cType, glFunc, vecHelper) \
-    static JSValue js_##name(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) { \
-        GLint loc = get_gl_object_id_int(ctx, argv[0]); \
-        if (loc < 0) return JS_UNDEFINED; \
-        size_t count = 0; \
-        const cType *value = (const cType *)qjs_get_buffer(ctx, argv[1], &count); \
-        std::vector<cType> tmp; \
-        if (!value) { \
-            if (vecHelper(ctx, argv[1], tmp)) { \
-                value = tmp.data(); \
-                count = tmp.size(); \
-            } \
-        } \
-        if (value && count > 0) { \
-            glFunc(loc, (GLsizei)count, value); \
-        } \
-        return JS_UNDEFINED; \
-    }
+// count は GL へ渡す「要素 (ベクトル) の数」。 qjs_get_buffer はバイト数を返すので、 型の大きさと
+// 成分数で割る (以前はバイト数をそのまま渡していて、 NVIDIA は通しても Mesa / ANGLE では
+// 配列でない uniform に count > 1 で INVALID_OPERATION になったり、 余分に読んだりしていた)。
+#define DEFINE_UNIFORM_FV(name, cType, glFunc, vecHelper, comps)     static JSValue js_##name(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {         GLint loc = get_gl_object_id_int(ctx, argv[0]);         if (loc < 0) return JS_UNDEFINED;         size_t bytes = 0;         const cType *value = (const cType *)qjs_get_buffer(ctx, argv[1], &bytes);         size_t elems = bytes / sizeof(cType);         std::vector<cType> tmp;         if (!value) {             if (vecHelper(ctx, argv[1], tmp)) {                 value = tmp.data();                 elems = tmp.size();             }         }         GLsizei count = (GLsizei)(elems / (comps));         if (value && count > 0) {             glFunc(loc, count, value);         }         return JS_UNDEFINED;     }
 
-DEFINE_UNIFORM_FV(uniform1fv, GLfloat, glUniform1fv, qjs_array_to_float_vec)
-DEFINE_UNIFORM_FV(uniform2fv, GLfloat, glUniform2fv, qjs_array_to_float_vec)
-DEFINE_UNIFORM_FV(uniform3fv, GLfloat, glUniform3fv, qjs_array_to_float_vec)
-DEFINE_UNIFORM_FV(uniform4fv, GLfloat, glUniform4fv, qjs_array_to_float_vec)
-DEFINE_UNIFORM_FV(uniform1iv, GLint, glUniform1iv, qjs_array_to_int_vec)
-DEFINE_UNIFORM_FV(uniform2iv, GLint, glUniform2iv, qjs_array_to_int_vec)
-DEFINE_UNIFORM_FV(uniform3iv, GLint, glUniform3iv, qjs_array_to_int_vec)
-DEFINE_UNIFORM_FV(uniform4iv, GLint, glUniform4iv, qjs_array_to_int_vec)
-DEFINE_UNIFORM_FV(uniform1uiv, GLuint, glUniform1uiv, qjs_array_to_uint_vec)
-DEFINE_UNIFORM_FV(uniform2uiv, GLuint, glUniform2uiv, qjs_array_to_uint_vec)
-DEFINE_UNIFORM_FV(uniform3uiv, GLuint, glUniform3uiv, qjs_array_to_uint_vec)
-DEFINE_UNIFORM_FV(uniform4uiv, GLuint, glUniform4uiv, qjs_array_to_uint_vec)
+DEFINE_UNIFORM_FV(uniform1fv, GLfloat, glUniform1fv, qjs_array_to_float_vec, 1)
+DEFINE_UNIFORM_FV(uniform2fv, GLfloat, glUniform2fv, qjs_array_to_float_vec, 2)
+DEFINE_UNIFORM_FV(uniform3fv, GLfloat, glUniform3fv, qjs_array_to_float_vec, 3)
+DEFINE_UNIFORM_FV(uniform4fv, GLfloat, glUniform4fv, qjs_array_to_float_vec, 4)
+DEFINE_UNIFORM_FV(uniform1iv, GLint, glUniform1iv, qjs_array_to_int_vec, 1)
+DEFINE_UNIFORM_FV(uniform2iv, GLint, glUniform2iv, qjs_array_to_int_vec, 2)
+DEFINE_UNIFORM_FV(uniform3iv, GLint, glUniform3iv, qjs_array_to_int_vec, 3)
+DEFINE_UNIFORM_FV(uniform4iv, GLint, glUniform4iv, qjs_array_to_int_vec, 4)
+DEFINE_UNIFORM_FV(uniform1uiv, GLuint, glUniform1uiv, qjs_array_to_uint_vec, 1)
+DEFINE_UNIFORM_FV(uniform2uiv, GLuint, glUniform2uiv, qjs_array_to_uint_vec, 2)
+DEFINE_UNIFORM_FV(uniform3uiv, GLuint, glUniform3uiv, qjs_array_to_uint_vec, 3)
+DEFINE_UNIFORM_FV(uniform4uiv, GLuint, glUniform4uiv, qjs_array_to_uint_vec, 4)
 
 // uniformMatrix*fv
-#define DEFINE_UNIFORM_MATRIX(name, glFunc) \
-    static JSValue js_##name(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) { \
-        GLint loc = get_gl_object_id_int(ctx, argv[0]); \
-        if (loc < 0) return JS_UNDEFINED; \
-        GLboolean transpose = JS_ToBool(ctx, argv[1]) ? GL_TRUE : GL_FALSE; \
-        size_t count = 0; \
-        const GLfloat *value = (const GLfloat *)qjs_get_buffer(ctx, argv[2], &count); \
-        std::vector<GLfloat> tmp; \
-        if (!value) { \
-            if (qjs_array_to_float_vec(ctx, argv[2], tmp)) { \
-                value = tmp.data(); \
-                count = tmp.size(); \
-            } \
-        } \
-        if (value && count > 0) { \
-            glFunc(loc, 1, transpose, value); \
-        } \
-        return JS_UNDEFINED; \
-    }
+// count = 行列の数 (float の数 / 成分数)。 以前は常に 1 で、 行列の配列は先頭しか送れていなかった
+#define DEFINE_UNIFORM_MATRIX(name, glFunc, comps)     static JSValue js_##name(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {         GLint loc = get_gl_object_id_int(ctx, argv[0]);         if (loc < 0) return JS_UNDEFINED;         GLboolean transpose = JS_ToBool(ctx, argv[1]) ? GL_TRUE : GL_FALSE;         size_t bytes = 0;         const GLfloat *value = (const GLfloat *)qjs_get_buffer(ctx, argv[2], &bytes);         size_t elems = bytes / sizeof(GLfloat);         std::vector<GLfloat> tmp;         if (!value) {             if (qjs_array_to_float_vec(ctx, argv[2], tmp)) {                 value = tmp.data();                 elems = tmp.size();             }         }         GLsizei count = (GLsizei)(elems / (comps));         if (value && count > 0) {             glFunc(loc, count, transpose, value);         }         return JS_UNDEFINED;     }
 
-DEFINE_UNIFORM_MATRIX(uniformMatrix2fv, glUniformMatrix2fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix3fv, glUniformMatrix3fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix4fv, glUniformMatrix4fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix2x3fv, glUniformMatrix2x3fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix2x4fv, glUniformMatrix2x4fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix3x2fv, glUniformMatrix3x2fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix3x4fv, glUniformMatrix3x4fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix4x2fv, glUniformMatrix4x2fv)
-DEFINE_UNIFORM_MATRIX(uniformMatrix4x3fv, glUniformMatrix4x3fv)
+DEFINE_UNIFORM_MATRIX(uniformMatrix2fv, glUniformMatrix2fv, 4)
+DEFINE_UNIFORM_MATRIX(uniformMatrix3fv, glUniformMatrix3fv, 9)
+DEFINE_UNIFORM_MATRIX(uniformMatrix4fv, glUniformMatrix4fv, 16)
+DEFINE_UNIFORM_MATRIX(uniformMatrix2x3fv, glUniformMatrix2x3fv, 6)
+DEFINE_UNIFORM_MATRIX(uniformMatrix2x4fv, glUniformMatrix2x4fv, 8)
+DEFINE_UNIFORM_MATRIX(uniformMatrix3x2fv, glUniformMatrix3x2fv, 6)
+DEFINE_UNIFORM_MATRIX(uniformMatrix3x4fv, glUniformMatrix3x4fv, 12)
+DEFINE_UNIFORM_MATRIX(uniformMatrix4x2fv, glUniformMatrix4x2fv, 8)
+DEFINE_UNIFORM_MATRIX(uniformMatrix4x3fv, glUniformMatrix4x3fv, 12)
 
 // ============================================================
 // 描画
@@ -1561,7 +1552,8 @@ static JSValue js_createTransformFeedback(JSContext *ctx, JSValueConst this_val,
 }
 
 static JSValue js_deleteTransformFeedback(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteTransformFeedbacks(1, &id);
     return JS_UNDEFINED;
 }
@@ -1618,7 +1610,8 @@ static JSValue js_createQuery(JSContext *ctx, JSValueConst this_val, int argc, J
 }
 
 static JSValue js_deleteQuery(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteQueries(1, &id);
     return JS_UNDEFINED;
 }
@@ -1646,7 +1639,8 @@ static JSValue js_createSampler(JSContext *ctx, JSValueConst this_val, int argc,
 }
 
 static JSValue js_deleteSampler(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    GLuint id = get_gl_object_id_uint(ctx, argv[0]);
+    GLuint id = take_gl_object_id_uint(ctx, argv[0]);
+    if (!id) return JS_UNDEFINED;
     glDeleteSamplers(1, &id);
     return JS_UNDEFINED;
 }

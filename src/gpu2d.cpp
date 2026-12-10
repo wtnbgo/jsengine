@@ -302,6 +302,7 @@ const uint8_t *get_bytes(JSContext *ctx, JSValueConst v, size_t *len) {
     }
     JS_FreeValue(ctx, JS_GetException(ctx));
     uint8_t *p = JS_GetArrayBuffer(ctx, len, v);
+    if (!p) JS_FreeValue(ctx, JS_GetException(ctx));
     return p;
 }
 

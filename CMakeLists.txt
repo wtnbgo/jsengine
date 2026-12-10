@@ -122,6 +122,11 @@ FetchContent_Declare(
 find_package(ZLIB REQUIRED)
 find_package(PNG REQUIRED)
 set(SDLIMAGE_VENDORED OFF CACHE BOOL "Use vendored third-party libraries" FORCE)
+if(NOT WIN32)
+	# vcpkg の libpng は静的ライブラリなので、 実行時に dlopen せず直接リンクする (Linux / macOS)
+	set(SDLIMAGE_DEPS_SHARED OFF CACHE BOOL "Load image dependencies dynamically" FORCE)
+	set(SDLIMAGE_PNG_SHARED OFF CACHE BOOL "Dynamically load PNG support" FORCE)
+endif()
 
 FetchContent_MakeAvailable(SDL3)
 FetchContent_MakeAvailable(SDL3_image)
@@ -439,6 +444,31 @@ if(JSENGINE_RENDER STREQUAL "GPU")
 	target_link_libraries(${PROJECT_NAME} PRIVATE kzgpu::kzgpu)
 else()
 	target_link_libraries(${PROJECT_NAME} PRIVATE glad)
+endif()
+
+# macOS の OpenGL ES は ANGLE (Metal バックエンド) で出す。 macOS には OpenGL ES が無いので、
+# SDL3 は GLES のコンテキストを求められると EGL 経由で libGLESv2 / libEGL を実行時に dlopen する。
+# vcpkg の angle (cmake/vcpkg-triplets で dylib にする) を実行ファイルの隣に置き、
+# app.cpp が SDL のヒント (SDL_HINT_OPENGL_LIBRARY / SDL_HINT_EGL_LIBRARY) で絶対パスを渡す。
+if(APPLE AND NOT IOS AND NOT JSENGINE_RENDER STREQUAL "GPU")
+	find_package(unofficial-angle CONFIG REQUIRED)
+	set(_jsengine_angle_libs unofficial::angle::libEGL unofficial::angle::libGLESv2)
+	if(TARGET unofficial::angle::libANGLE)
+		get_target_property(_jsengine_angle_type unofficial::angle::libANGLE TYPE)
+		if(_jsengine_angle_type STREQUAL "SHARED_LIBRARY")
+			list(APPEND _jsengine_angle_libs unofficial::angle::libANGLE)
+		endif()
+	endif()
+	foreach(_lib ${_jsengine_angle_libs})
+		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${_lib}>" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/")
+	endforeach()
+	# libEGL → libGLESv2 の依存 (@rpath/...) を解決させる
+	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY BUILD_RPATH "@executable_path")
+	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY INSTALL_RPATH "@executable_path")
+	target_compile_definitions(${PROJECT_NAME} PRIVATE
+		JSENGINE_ANGLE_GLES_LIB="$<TARGET_FILE_NAME:unofficial::angle::libGLESv2>"
+		JSENGINE_ANGLE_EGL_LIB="$<TARGET_FILE_NAME:unofficial::angle::libEGL>")
 endif()
 
 if(JSENGINE_USE_POCKET)

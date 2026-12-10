@@ -991,6 +991,7 @@ static JSValue filehandle_createWritable(JSContext *ctx, JSValueConst this_val, 
                 JSValue chunk = JS_GetPropertyUint32(c, chunks, i);
                 size_t sz = 0;
                 uint8_t *buf = JS_GetArrayBuffer(c, &sz, chunk);
+                if (!buf) JS_FreeValue(c, JS_GetException(c));   // 文字列のチャンク (例外を残さない)
                 if (buf) {
                     total += sz;
                 } else {
@@ -1015,6 +1016,7 @@ static JSValue filehandle_createWritable(JSContext *ctx, JSValueConst this_val, 
                 JSValue chunk = JS_GetPropertyUint32(c, chunks, i);
                 size_t sz = 0;
                 uint8_t *abuf = JS_GetArrayBuffer(c, &sz, chunk);
+                if (!abuf) JS_FreeValue(c, JS_GetException(c));
                 if (abuf) {
                     memcpy(buf + offset, abuf, sz);
                     offset += sz;
@@ -1426,6 +1428,7 @@ static JSValue fs_writeBinary(JSContext *ctx, JSValueConst this_val, int argc, J
     uint8_t *ptr = JS_GetArrayBuffer(ctx, &sz, argv[1]);
     std::vector<uint8_t> typedCopy;
     if (!ptr) {
+        JS_FreeValue(ctx, JS_GetException(ctx));   // ArrayBuffer でない (例外を残さない)
         size_t offset = 0, byteLen = 0;
         JSValue ab = JS_GetTypedArrayBuffer(ctx, argv[1], &offset, &byteLen, nullptr);
         if (!JS_IsException(ab) && !JS_IsUndefined(ab)) {
@@ -1436,6 +1439,8 @@ static JSValue fs_writeBinary(JSContext *ctx, JSValueConst this_val, int argc, J
                 sz = byteLen;
             }
             JS_FreeValue(ctx, ab);
+        } else {
+            JS_FreeValue(ctx, JS_GetException(ctx));
         }
     }
     if (!ptr) return JS_ThrowTypeError(ctx, "writeBinary: argument must be ArrayBuffer or TypedArray");

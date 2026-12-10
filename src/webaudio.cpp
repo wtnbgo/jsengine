@@ -996,6 +996,7 @@ static JSValue actx_decodeAudioData(JSContext* ctx, JSValueConst /*this_val*/, i
     size_t size = 0;
     uint8_t* data = JS_GetArrayBuffer(ctx, &size, argv[0]);
     if (!data) {
+        JS_FreeValue(ctx, JS_GetException(ctx));   // ArrayBuffer でない (例外を残さない)
         // TypedArray の場合も受ける
         size_t offset = 0, length = 0, bpe = 0;
         JSValue ab = JS_GetTypedArrayBuffer(ctx, argv[0], &offset, &length, &bpe);
@@ -1004,6 +1005,8 @@ static JSValue actx_decodeAudioData(JSContext* ctx, JSValueConst /*this_val*/, i
             uint8_t* buf = JS_GetArrayBuffer(ctx, &total, ab);
             JS_FreeValue(ctx, ab);
             if (buf) { data = buf + offset; size = length; }
+        } else {
+            JS_FreeValue(ctx, JS_GetException(ctx));
         }
     }
     JSValue resolving_funcs[2];

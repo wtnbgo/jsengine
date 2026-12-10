@@ -13,7 +13,11 @@ else
 	ifeq ($(UNAME_S),Linux)
 		PRESET?=x64-linux
 	else ifeq ($(UNAME_S),Darwin)
-		PRESET?=x64-macos
+		ifeq ($(shell uname -m),arm64)
+			PRESET?=arm64-macos
+		else
+			PRESET?=x64-macos
+		endif
 	else
 		PRESET?=x64-windows
 	endif
@@ -63,6 +67,18 @@ package: $(EXEFILE)
 	pwsh -NoProfile -File tools/package_win.ps1 -Version "$(VERSION)" -Config $(BUILD_TYPE) -BuildDir "$(BUILD_PATH)"
 
 .PHONY: run package
+
+else
+
+# Linux / macOS
+EXEFILE=$(BUILD_PATH)/$(BUILD_TYPE)/jsengine
+
+$(EXEFILE): build
+
+run: $(EXEFILE)
+	$(EXEFILE)
+
+.PHONY: run
 
 endif
 

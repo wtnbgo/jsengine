@@ -33,7 +33,7 @@ make package                     # → dist/jsengine-<version>-win64.zip
 make package VERSION=1.0.0
 ```
 
-The Makefile auto-selects the preset based on OS: `x64-windows`, `x64-linux`, or `x64-macos`. Override with `PRESET=<name>`.
+The Makefile auto-selects the preset based on OS: `x64-windows`, `x64-linux`, or `x64-macos` / `arm64-macos` (by `uname -m`). Override with `PRESET=<name>`. `make run` works on Linux / macOS too (runs `build/<preset>/<type>/jsengine`).
 
 ### Packaging / Release
 
@@ -45,7 +45,18 @@ The Makefile auto-selects the preset based on OS: `x64-windows`, `x64-linux`, or
 
 - `x64-windows` — Windows desktop (MSVC, static vcpkg linkage)
 - `x64-linux` — Linux desktop
+- `x64-macos` / `arm64-macos` — macOS desktop (vcpkg triplet `x64-osx` / `arm64-osx` + overlay `cmake/vcpkg-triplets/`)
 - `arm64-android` / `x64-android` — Android builds (shared SDL3)
+
+### Linux / macOS
+
+- 実機で確認済み: Ubuntu 26.04 (Mesa Intel Xe、 GLES 3.2、 Wayland) と macOS 15 (Intel)。 GLES 版・GPU 版 (Linux は Vulkan、 macOS は Metal) とも全デモが動く。
+- **macOS の GLES は ANGLE (Metal バックエンド)**: `vcpkg.json` に `angle` (feature `metal`、 `platform: osx`)。 macOS プリセットは `VCPKG_OVERLAY_TRIPLETS=cmake/vcpkg-triplets` で、 その `x64-osx.cmake` / `arm64-osx.cmake` は全部静的・angle だけ dylib にする。 **この 2 ファイルは吉里吉里Z 側の同名ファイルとバイト単位で同じにしてある** (vcpkg の ABI ハッシュが一致し、 同じ機械で作った angle のビルドをバイナリキャッシュから使い回せる。 1 文字でも変えると angle を作り直す)。 CMake は GLES 版のとき `unofficial::angle::libEGL` / `libGLESv2` (と libANGLE) の dylib を exe の隣へコピーし、 rpath に `@executable_path` を入れ、 ファイル名を `JSENGINE_ANGLE_GLES_LIB` / `JSENGINE_ANGLE_EGL_LIB` として渡す。 `app.cpp` はウィンドウを作る前に `SDL_GetBasePath()` + そのファイル名を `SDL_HINT_OPENGL_LIBRARY` / `SDL_HINT_EGL_LIBRARY` に入れる (見つからなければ警告だけ)。
+- **SDL_image**: Linux / macOS では `SDLIMAGE_DEPS_SHARED` / `SDLIMAGE_PNG_SHARED` を OFF に強制する (vcpkg の libpng は静的なので dlopen できない。 `PNG_SHARED` はキャッシュに残るので FORCE が要る)。
+- **GNU ld の並び順**: PocketJS のランタイム (アーカイブ) は kzpocket の `pocket_host_alloc / free / panic` を呼ぶ。 kzpocket 側でアーカイブを IMPORTED ターゲットにし `INTERFACE_LINK_LIBRARIES kzpocket` で循環させてある (Linux で未定義参照になるため)。
+- ファイル名の大文字小文字に注意 (`glad/CMakeLists.txt` は以前 `CMakelists.txt` で Linux で見つからなかった)。
+- `.pkb` の作り直しは `tools/build_pocket_ui.sh <pocketjs> [ui dir] [out.pkb]` (`build_pocket_ui.ps1` と同じ手順、 `@pocketjs/framework` は symlink)。
+- Linux でウィンドウマネージャが 1280x720 より小さく縮めると、 描画は 1280x720 前提のままでずれる (リサイズ追従は未対応)。
 
 ### Developer options
 
@@ -122,6 +133,9 @@ cmake --build build/x64-windows --config Release
 ### WebGL bindings (`src/webgl.cpp`)
 
 - `qjs_get_buffer()` は TypedArray の byteOffset / byteLength を正しく処理する。
+- **QuickJS の `JS_GetTypedArrayBuffer` / `JS_GetArrayBuffer` は型違いだと例外を積む**。 「TypedArray でなければ ArrayBuffer、 それも違えば Array」と順に試す所では、 失敗したら `JS_FreeValue(ctx, JS_GetException(ctx))` で捨てる (webgl / canvas2d / jsengine の fs / webaudio / gpu2d の各ヘルパーで対応済み)。 捨てないと後の無関係な呼び出しで例外が表に出る (Linux で three.js が `not a TypedArray at bufferSubData` で落ちた)。
+- `uniform*v` / `uniformMatrix*fv` の GL へ渡す count は「要素 (ベクトル / 行列) の数」= 値の個数 / 成分数。 以前はバイト数 (行列は常に 1) を渡していて、 NVIDIA は通しても Mesa / ANGLE では配列でない uniform への値が無視され、 pixi の文字が別の文字のテクスチャで描かれる・three.js の光源が違うなどが出ていた。
+- `delete*` (Texture / Buffer / Framebuffer ほか全部) は JS オブジェクトの `_id` を 0 にしてから消し、 0 なら何もしない。 GL の名前は使い回されるので、 消し済みのオブジェクトをもう一度 delete すると同じ名前を受け取った別のオブジェクトを消してしまう (Mesa はすぐ使い回す)。
 - `qjs_get_pixels()` は `out_hold` 引数で取得した ArrayBuffer の寿命を呼出し側に渡す。`canvas.data` getter のように新規 ArrayBuffer を毎回作って返すケースで、`JS_FreeValue` を即実行するとそのバッファが解放されて `glTexImage2D` に渡したポインタが dangling になり、GPU が解放済みヒープを読んでテクスチャ端に「起動毎に色が変わる謎の点」を生む。呼出し側は GL 関数を呼び終えてから `JS_FreeValue(ctx, pixelsHold)` する。
 - `uniform*v` / `uniformMatrix*fv` / `bufferData` / `bufferSubData` / `clearBuffer*v` は TypedArray/ArrayBuffer に加えて **plain JS Array** も受け付ける (`qjs_array_to_{int,uint,float}_vec` ヘルパで vector に詰め直して GL に渡す)。pixi v4 の MultiTexture sprite shader は `shader.uniforms.uSamplers = [0,1,2,...,N-1]` のように plain Array で sampler 配列をセットしてくるので、 これに対応しないと `uSamplers[]` が default 0 のまま → 全 sampler が TEXTURE0 を sampling → batched sprite の vertex `aTextureId>0` の sprite が真っ黒になる (RPG Maker MV の Title 画面で WindowLayer の FBO 経由描画後、 Castle が消える症状の根本原因だった)。
 - `getParameter()` は配列型（VIEWPORT 等）を JS Array で返す。

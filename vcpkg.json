@@ -14,7 +14,12 @@
       "default-features": false,
       "features": ["png", "zlib"]
     },
-    "harfbuzz"
+    "harfbuzz",
+    {
+      "name": "angle",
+      "features": ["metal"],
+      "platform": "osx"
+    }
   ],
   "vcpkg-configuration": {
     "registries": [

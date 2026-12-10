@@ -34,6 +34,8 @@
 //   PocketJS の UI (PocketUI) は標準で入る。 PocketJS の C SDK は CMake が ../pocketjs (無ければ GitHub の
 //   wamsoft/pocketjs) から bun + cargo で作る。 作れないときは PocketUI 無しのビルドになる (typeof PocketUI で分かる)。
 //   作成済みの SDK を使うなら -DJSENGINE_POCKET_SDK_DIR=<sdk>、 入れないなら -DJSENGINE_USE_POCKET=OFF
+// ビルド (Linux / macOS): 同じく make prebuild && make build (preset x64-linux / x64-macos / arm64-macos)。
+//   macOS の GLES は ANGLE (Metal) で動く (vcpkg が作り、 dylib を exe の隣にコピーする)。 Linux はシステムの EGL / GLES。
 //
 // 起動:
 //   jsengine                       // data/main.js を読む (data/ がベースパス)
@@ -657,7 +659,7 @@ ui.data;                               // texture: true: 論理サイズの RGBA
 ui.transparent = true;                 // 背景の不透明な黒を描かず、 下の画面に重ねる (new の { transparent: true } でも)
 ui.stats;                              // 直近の draw の { items, vertices, skipped }
 ui.close();                            // すぐ手放す (しなくても GC で手放す)
-// 利用例: samples/pocket_hello/main.js (UI ソースは samples/pocket_hello/ui/、 tools/build_pocket_ui.ps1 で .pkb を作る)
+// 利用例: samples/pocket_hello/main.js (UI ソースは samples/pocket_hello/ui/、 tools/build_pocket_ui.ps1 (Linux / macOS は tools/build_pocket_ui.sh) で .pkb を作る)
 //
 // 定型をまとめた部品 data/utils/pocket_app.js (loadScript で globalThis.PocketApp):
 //   var app = new PocketApp("pocket/showcase.pkb", { transparent: false, onMessage: function (msg) { ... } });
