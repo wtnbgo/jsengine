@@ -5,12 +5,10 @@
 #include <glyphware/Blob.h>
 #include <glyphware/Face.h>
 #include <glyphware/Registry.h>
-#include <glyphware/Shaper.h>
-#include <thorvg_gw_bridge.h>
+#include <glyphware/TvgGwBridge.h>
 
 #include <SDL3/SDL.h>
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -181,153 +179,21 @@ bool info(int id, Info &out) {
 }
 
 // ------------------------------------------------------------
-// ThorVG gw ローダーへの橋渡し (吉里吉里Z の GlyphwareTvgBridge と同じ作り)
-// 値はフォントユニット (pixel size = unitsPerEm に固定) で返す
+// ThorVG gw ローダーへの橋渡し (glyphware/TvgGwBridge.h。 吉里吉里Z などと共通)
+// ThorVG の「パス」(ホストキー) は登録の名前として引き、 そのつど別の Face を開いて渡す
 // ------------------------------------------------------------
 namespace {
 
-struct BridgeFace {
-    std::shared_ptr<glyphware::Face> face;
-    std::string family, style;
-    uint16_t upem = 1000;
-    int16_t ascender = 0, descender = 0, height = 0;
-    std::vector<glyphware::ShapedGlyph> shapeBuf;
-};
-
-BridgeFace *as_face(void *h) { return static_cast<BridgeFace *>(h); }
-
-// 呼び出し側が closeFace までバイトを持つ (copy=0) ときの借り物
-class BorrowedBlob : public glyphware::FontBlob {
-public:
-    BorrowedBlob(const uint8_t *d, size_t n) : d_(d), n_(n) {}
-    const uint8_t *data() const noexcept override { return d_; }
-    size_t size() const noexcept override { return n_; }
-private:
-    const uint8_t *d_;
-    size_t n_;
-};
-
-void *wrap_face(std::shared_ptr<glyphware::Face> face) {
-    if (!face) return nullptr;
-    auto *f = new BridgeFace();
-    f->face = std::move(face);
-    glyphware::LineMetrics lm0 = f->face->lineMetrics();
-    f->upem = (uint16_t)lm0.unitsPerEm;
-    if (f->upem == 0) f->upem = 1000;
-    f->face->setPixelSize(f->upem);
-    glyphware::LineMetrics lm = f->face->lineMetrics();
-    f->ascender = (int16_t)std::lround(lm.ascent);
-    f->descender = (int16_t)-std::lround(lm.descent);
-    f->height = (int16_t)std::lround(lm.ascent + lm.descent + lm.lineGap);
-    const glyphware::FontDescriptor &d = f->face->descriptor();
-    f->family = !d.typographicFamily.empty() ? d.typographicFamily : d.family;
-    f->style = d.subfamily;
-    return f;
+std::shared_ptr<glyphware::Face> resolve_key(void *, const char *key) {
+    return openFace(find(key));
 }
 
-void *gw_open_face(void *, const char *data, uint32_t size, int copy) {
-    if (!data || size == 0) return nullptr;
-    std::shared_ptr<glyphware::FontBlob> blob;
-    if (copy) blob = std::make_shared<glyphware::OwnedFontBlob>(data, size);
-    else blob = std::make_shared<BorrowedBlob>((const uint8_t *)data, size);
-    return wrap_face(glyphware::Face::open(blob, "@tvg", 0));
-}
-
-void *gw_open_face_by_key(void *, const char *key) {
-    if (!key || !*key) return nullptr;
-    return wrap_face(openFace(find(key)));
-}
-
-void gw_close_face(void *, void *face) { delete as_face(face); }
-const char *gw_family(void *, void *face) { auto *f = as_face(face); return f->family.empty() ? nullptr : f->family.c_str(); }
-const char *gw_style(void *, void *face) { auto *f = as_face(face); return f->style.empty() ? nullptr : f->style.c_str(); }
-uint32_t gw_glyph_index(void *, void *face, uint32_t cp) { return as_face(face)->face->glyphIndex((char32_t)cp); }
-uint16_t gw_upem(void *, void *face) { return as_face(face)->upem; }
-int16_t gw_ascender(void *, void *face) { return as_face(face)->ascender; }
-int16_t gw_descender(void *, void *face) { return as_face(face)->descender; }
-int16_t gw_height(void *, void *face) { return as_face(face)->height; }
-
-int32_t gw_glyph_advance(void *, void *face, uint32_t gid) {
-    auto *f = as_face(face);
-    glyphware::GlyphMetrics m;
-    if (!f->face->glyphMetrics(gid, m)) return 0;
-    return (int32_t)std::lround(m.advanceX);
-}
-
-// glyphware のアウトライン (フォントユニット、 y 上向き) → ThorVG (y 下向き、 3 次のみ)
-class OutlineAdapter : public glyphware::OutlineSink {
-public:
-    OutlineAdapter(const TvgGwPathSink *sink, float scale) : sink_(sink), scale_(scale) {}
-    void moveTo(float x, float y) override { cx_ = x * scale_; cy_ = -y * scale_; sink_->moveTo(sink_->ctx, cx_, cy_); }
-    void lineTo(float x, float y) override { cx_ = x * scale_; cy_ = -y * scale_; sink_->lineTo(sink_->ctx, cx_, cy_); }
-    void quadTo(float qx0, float qy0, float x, float y) override {
-        float qx = qx0 * scale_, qy = -qy0 * scale_, ex = x * scale_, ey = -y * scale_;
-        sink_->cubicTo(sink_->ctx, cx_ + (qx - cx_) * (2.f / 3.f), cy_ + (qy - cy_) * (2.f / 3.f),
-            ex + (qx - ex) * (2.f / 3.f), ey + (qy - ey) * (2.f / 3.f), ex, ey);
-        cx_ = ex; cy_ = ey;
-    }
-    void cubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y) override {
-        sink_->cubicTo(sink_->ctx, c1x * scale_, -c1y * scale_, c2x * scale_, -c2y * scale_, x * scale_, -y * scale_);
-        cx_ = x * scale_; cy_ = -y * scale_;
-    }
-    void close() override { sink_->close(sink_->ctx); }
-private:
-    const TvgGwPathSink *sink_;
-    float scale_;
-    float cx_ = 0, cy_ = 0;
-};
-
-int gw_glyph_outline(void *, void *face, uint32_t gid, float scale, const TvgGwPathSink *sink) {
-    if (!sink) return 0;
-    OutlineAdapter a(sink, scale);
-    return as_face(face)->face->glyphOutline(gid, a) ? 1 : 0;
-}
-
-uint32_t gw_shape_run(void *, void *face, const char *utf8, uint32_t len, const char *locale,
-                      void (*emit)(void *, const TvgGwShapedGlyph *), void *emitCtx) {
-    auto *f = as_face(face);
-    if (!utf8 || len == 0 || !emit) return 0;
-    glyphware::ShapeOptions opts;
-    if (locale && *locale) opts.language = locale;
-    opts.guessSegmentProperties = true;
-    f->shapeBuf.clear();
-    glyphware::shapeRun(*f->face, std::string_view(utf8, len), opts, f->shapeBuf);
-    for (const auto &g : f->shapeBuf) {
-        TvgGwShapedGlyph o;
-        o.gid = g.gid;
-        o.xAdvance = g.xAdvance;
-        o.xOffset = g.xOffset;
-        o.yOffset = -g.yOffset;
-        o.cluster = g.cluster;
-        emit(emitCtx, &o);
-    }
-    return (uint32_t)f->shapeBuf.size();
-}
-
-int gw_is_variable(void *, void *face) {
-    auto *f = as_face(face);
-    return (f->face && !f->face->descriptor().axes.empty()) ? 1 : 0;
-}
+const glyphware::TvgBridgeHost g_bridgeHost{ &resolve_key, nullptr };
 
 } // namespace
 
 void installTvgBridge() {
-    TvgGwBridge b = {};
-    b.openFace = gw_open_face;
-    b.openFaceByKey = gw_open_face_by_key;
-    b.closeFace = gw_close_face;
-    b.faceFamily = gw_family;
-    b.faceStyle = gw_style;
-    b.glyphIndex = gw_glyph_index;
-    b.unitsPerEm = gw_upem;
-    b.glyphAdvance = gw_glyph_advance;
-    b.ascender = gw_ascender;
-    b.descender = gw_descender;
-    b.height = gw_height;
-    b.glyphOutline = gw_glyph_outline;
-    b.shapeRun = gw_shape_run;
-    b.isVariable = gw_is_variable;
-    tvgGwSetBridge(&b);
+    glyphware::installTvgBridge(&g_bridgeHost);
 }
 
 } // namespace fonts
