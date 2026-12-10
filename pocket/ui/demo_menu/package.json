@@ -1,0 +1,7 @@
+{
+  "name": "jsengine-pocket-demo_menu-ui",
+  "private": true,
+  "dependencies": {
+    "solid-js": "1.9.14"
+  }
+}

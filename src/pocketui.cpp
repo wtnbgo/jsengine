@@ -110,12 +110,13 @@ bool get_bool_opt(JSContext *ctx, JSValueConst opts, const char *name, bool def)
     return r;
 }
 
-// new PocketUI(pkbPath, { fonts: [name or path, ...], draw: true, texture: false })
+// new PocketUI(pkbPath, { fonts: [name or path, ...], draw: true, texture: false, transparent: false })
 JSValue js_ctor(JSContext *ctx, JSValueConst new_target, int argc, JSValueConst *argv) {
     if (argc < 1) return JS_ThrowTypeError(ctx, "PocketUI: pkb path required");
     JSValueConst opts = argc >= 2 ? argv[1] : JS_UNDEFINED;
     const bool wantDraw = get_bool_opt(ctx, opts, "draw", true);
     const bool wantTexture = get_bool_opt(ctx, opts, "texture", false);
+    const bool wantTransparent = get_bool_opt(ctx, opts, "transparent", false);
     if (!wantDraw && !wantTexture) return JS_ThrowTypeError(ctx, "PocketUI: draw and texture are both false");
     const kzgpu_host_api *api = wantDraw ? host_api() : nullptr;
     if (wantDraw && !kzpocket::PocketView::GpuUsable(api)) return JS_ThrowInternalError(ctx, "PocketUI: renderer not available");
@@ -174,6 +175,8 @@ JSValue js_ctor(JSContext *ctx, JSValueConst new_target, int argc, JSValueConst 
     } catch (const std::exception &e) {
         return JS_ThrowInternalError(ctx, "%s", e.what());
     }
+
+    if (wantTransparent && obj->view->Gpu()) obj->view->Gpu()->SetTransparent(true);
 
     JSValue proto = JS_GetPropertyStr(ctx, new_target, "prototype");
     if (JS_IsException(proto)) return proto;
@@ -284,6 +287,21 @@ JSValue js_get_stats(JSContext *ctx, JSValueConst this_val, int, JSValueConst *)
     return r;
 }
 
+// ui.transparent: ui.draw で背景の不透明な黒を描かず、 描画先へそのまま重ねる (直接描画のときだけ効く)
+JSValue js_get_transparent(JSContext *ctx, JSValueConst this_val, int, JSValueConst *) {
+    PocketUIObj *o = get_obj(ctx, this_val);
+    if (!o) return JS_EXCEPTION;
+    kzpocket::PocketGpu *g = o->view->Gpu();
+    return JS_NewBool(ctx, g && g->Transparent());
+}
+
+JSValue js_set_transparent(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    PocketUIObj *o = get_obj(ctx, this_val);
+    if (!o) return JS_EXCEPTION;
+    if (kzpocket::PocketGpu *g = o->view->Gpu()) g->SetTransparent(argc > 0 && JS_ToBool(ctx, argv[0]));
+    return JS_UNDEFINED;
+}
+
 // ui.data: CPU のラスタの画面 (RGBA、 論理サイズ、 1 行目が上) の写し。 texture オプションが無ければ null
 JSValue js_get_data(JSContext *ctx, JSValueConst this_val, int, JSValueConst *) {
     PocketUIObj *o = get_obj(ctx, this_val);
@@ -375,6 +393,7 @@ void pocketui_bind(JSContext *ctx) {
     def_accessor(ctx, proto, "height", js_get_height, nullptr);
     def_accessor(ctx, proto, "stats", js_get_stats, nullptr);
     def_accessor(ctx, proto, "data", js_get_data, nullptr);
+    def_accessor(ctx, proto, "transparent", js_get_transparent, js_set_transparent);
     def_accessor(ctx, proto, "texture", js_get_texture, nullptr);
     JS_SetClassProto(ctx, g_pocket_class_id, JS_DupValue(ctx, proto));
 
@@ -386,6 +405,8 @@ void pocketui_bind(JSContext *ctx) {
         { "BUTTON_UP", POCKET_BUTTON_UP }, { "BUTTON_RIGHT", POCKET_BUTTON_RIGHT },
         { "BUTTON_DOWN", POCKET_BUTTON_DOWN }, { "BUTTON_LEFT", POCKET_BUTTON_LEFT },
         { "BUTTON_CIRCLE", POCKET_BUTTON_CIRCLE }, { "BUTTON_CROSS", POCKET_BUTTON_CROSS },
+        { "BUTTON_TRIANGLE", POCKET_BUTTON_TRIANGLE }, { "BUTTON_SQUARE", POCKET_BUTTON_SQUARE },
+        { "BUTTON_L", POCKET_BUTTON_LTRIGGER }, { "BUTTON_R", POCKET_BUTTON_RTRIGGER },
     };
     for (const auto &b : buttons) JS_SetPropertyStr(ctx, ctor, b.name, JS_NewUint32(ctx, b.value));
     JSValue global = JS_GetGlobalObject(ctx);

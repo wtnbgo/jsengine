@@ -56,7 +56,7 @@ $(EXEFILE): build
 run: $(EXEFILE)
 	$(EXEFILE)
 
-# リリース zip を作る (exe + dll + data + README.md + manual.js)。
+# リリース zip を作る (exe + dll + data + samples + README.md + manual*.js + docs/pocketjs_guide.md)。
 # VERSION=1.2.3 で版を明示可能 (省略時は VERSION ファイル → git describe → "dev")。
 # 例: make package VERSION=1.0.0
 package: $(EXEFILE)

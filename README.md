@@ -1,286 +1,229 @@
 # jsengine
 
-A cross-platform application built on SDL3 + OpenGL ES 3.0, integrating the QuickJS-ng JavaScript engine (ES2023) with WebGL 2.0 compatible bindings. Write rendering logic in JavaScript using browser-compatible WebGL APIs.
+A small cross-platform runtime for writing games and interactive apps in **JavaScript** (QuickJS-ng, ES2023)
+on top of **SDL3**, with browser-compatible APIs: WebGL 2.0, Canvas 2D, Web Audio, Web Storage, file access,
+keyboard / mouse / touch / pointer / gamepad events — plus native extras such as WebM video playback and
+**PocketJS** UIs.
 
-An alternative build (`JSENGINE_RENDER=GPU`) renders through SDL_GPU (Vulkan / Direct3D 12 / Metal) with no OpenGL ES at all,
-and can host [PocketJS](https://github.com/wamsoft/pocketjs) UIs (`JSENGINE_USE_POCKET`). See
-[Rendering backend](#rendering-backend-gles--gpu-experimental).
+jsengine is built in one of two rendering flavours (chosen at build time):
 
-## Prerequisites
+| | **GLES build** (default) | **GPU build** (`JSENGINE_RENDER=GPU`) |
+|---|---|---|
+| Renders with | OpenGL ES 3.0 | SDL_GPU (Vulkan / Direct3D 12 / Metal) through [kzgpu](https://github.com/wamsoft/kzgpu) |
+| Drawing API in JS | `gl` (WebGL 2.0 compatible) | `gpu` (2D: rects, textures, meshes, matrix, clip) |
+| Runs pixi.js / three.js / VRM / RPG Maker MV | yes | no (they need WebGL) |
+| API reference | [`manual_gles.js`](manual_gles.js) | [`manual_gpu.js`](manual_gpu.js) |
 
-- CMake 3.22+
-- Ninja
-- vcpkg (with `VCPKG_ROOT` environment variable set)
-- C++17 compiler (MSVC, GCC, or Clang)
+Shared by both: Canvas 2D (ThorVG, text by [glyphware](https://github.com/wamsoft/glyphware)), Web Audio
+(miniaudio), input events, Web Storage, file system, `MoviePlayer`, the REPL / agent channel, and
+**PocketUI** — [PocketJS](https://github.com/wamsoft/pocketjs) UI packages written in TSX/Solid, run through
+[kzpocket](https://github.com/wamsoft/kzpocket). `globalThis.__RENDER__` tells scripts which flavour they run on
+(`"gles"` / `"gpu"`).
 
-## Build
+Status: Windows is the validated platform (release ZIPs are built by CI). Linux / macOS / Android presets exist
+but are not validated yet.
+
+## Quick start (Windows)
+
+Prerequisites: CMake 3.22+, Ninja, Visual Studio 2022 (MSVC), [vcpkg](https://vcpkg.io/) with `VCPKG_ROOT` set.
+For PocketUI also [bun](https://bun.sh/) and [Rust](https://rustup.rs/) (cargo) — see [PocketJS](#pocketjs-ui-pocketui).
 
 ```bash
-# Configure (first time or after CMakeLists.txt changes)
-make prebuild
-
-# Build
-make build                       # Release
-make build BUILD_TYPE=Debug      # Debug
-
-# Run (Windows)
-make run
+make prebuild                    # configure (preset auto-selected per OS)
+make build                       # Release; make build BUILD_TYPE=Debug for Debug
+make run                         # runs the demos in data/
 ```
 
-The preset is auto-selected based on the OS (`x64-windows` / `x64-linux` / `x64-macos`).
-
-### Developer Options
-
 ```bash
-# Build using a local ../thorvg checkout instead of the FetchContent fork
-cmake --preset x64-windows -DUSE_LOCAL_THORVG=ON
-```
-
-`USE_LOCAL_THORVG=ON` uses `../thorvg/CMakeLists.txt` via `add_subdirectory`, intended for iterating on ThorVG patches without a push/tag-bump round-trip. Default OFF retains the FetchContent fetch from `wtnbgo/thorvg` (branch `cmake`).
-
-### Rendering backend: GLES / GPU (experimental)
-
-```bash
-# SDL_GPU build (no OpenGL ES at all) into a separate build directory
-cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU   # kzgpu: ../kzgpu or fetched from GitHub
+# GPU build, in its own build directory
+cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU
 cmake --build build/x64-windows-gpu --config Release
-build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello            # Vulkan (default)
-build/x64-windows-gpu/Release/jsengine.exe -data samples/gpu_hello -gpudriver direct3d12
+build/x64-windows-gpu/Release/jsengine.exe                      # Vulkan (default)
+build/x64-windows-gpu/Release/jsengine.exe -gpudriver direct3d12
 ```
 
-`JSENGINE_RENDER` selects the rendering backend at build time (the two are exclusive):
+## Writing a program
 
-- `GLES` (default) — OpenGL ES 3.0 + the WebGL 2.0 binding (`gl`). Everything below describes this mode.
-- `GPU` — SDL_GPU (Vulkan / Direct3D 12 / Metal) through **kzgpu**, a shared SDL_GPU library (device abstraction,
-  offline-converted shader packs, 2D mesh renderer). For platforms without OpenGL ES. There is no `gl`;
-  instead a 2D drawing API `gpu` is provided (`clear` / `fillRect` / `drawTexture` / `setMatrix` / `setClipRect` /
-  `createTexture` / `loadTexture`). Canvas2D (ThorVG) keeps working and is drawn with `gpu.drawTexture(canvas, x, y)`.
-  `MoviePlayer` frames go through `GpuTexture.update(player.data)`. `captureScreen` works. `globalThis.__RENDER__`
-  is `"gpu"` or `"gles"`. WebGL-based JS libraries (three.js, pixi.js) do not run in this mode.
-  kzgpu ([wamsoft/kzgpu](https://github.com/wamsoft/kzgpu)) is taken from `KZGPU_DIR` (default `../kzgpu`) or
-  fetched from GitHub when that directory does not exist.
-
-#### PocketJS UI (`JSENGINE_USE_POCKET`, GLES and GPU builds)
-
-```bash
-cmake --preset x64-windows -DJSENGINE_USE_POCKET=ON -DJSENGINE_POCKET_SDK_DIR=<PocketJS C SDK>
-build/x64-windows/Release/jsengine.exe -data samples/pocket_hello
-```
-
-Add `-DJSENGINE_RENDER=GPU` (in its own build directory) for the SDL_GPU build.
-
-Runs [PocketJS](https://github.com/wamsoft/pocketjs) UI packages (`.pkb`, written in TSX/Solid) through
-[kzpocket](https://github.com/wamsoft/kzpocket) and exposes them as the JS class `PocketUI` (see `manual.js`).
-Text is laid out and rasterized with [glyphware](https://github.com/wamsoft/glyphware). kzpocket and glyphware come
-from `KZPOCKET_DIR` / `GLYPHWARE_DIR` (default `../kzpocket`, `../glyphware`) or are fetched from GitHub. The PocketJS
-C SDK must be built from the fork that adds the text-measurement hook (`krkrz-text-provider` branch).
-Rebuild the sample UI with `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout>` (needs bun).
-
-Two ways to show the UI: `ui.draw(x, y, scale)` draws it directly (GPU build: into the current `gpu` target;
-GLES build: into the bound GL framebuffer, restoring GL state afterwards, so it can sit on top of WebGL / pixi.js),
-and `{ texture: true }` additionally runs the CPU rasterizer so the logical-size image is available as `ui.data`
-(RGBA) and, in the GLES build, as the WebGL texture `ui.texture`.
-
-### Packaging / Release (Windows)
-
-```bash
-make package                     # build (if needed) + produce dist/jsengine-<version>-win64.zip
-make package VERSION=1.0.0        # pin the version string explicitly
-```
-
-`make package` runs `tools/package_win.ps1`, which assembles a self-contained release ZIP whose root holds `jsengine.exe`, the bundled `SDL3.dll` / `SDL3_image.dll`, `README.md`, `manual.js`, and the `data/` folder (the large `data/title.webm` demo video is excluded). The script is the single source of truth for the layout so local and CI packaging stay identical.
-
-CI: pushing a `v*` tag (e.g. `v0.1.0`) triggers `.github/workflows/release-win.yml`, which builds on `windows-latest`, runs the same packaging script, uploads the ZIP as a build artifact, and publishes it to **GitHub Releases**. Regular pushes do nothing; the workflow can also be run manually from the Actions tab. Only the Windows pipeline exists for now — other platforms will be added once validated on their own hosts.
-
-#### Versioning
-
-The version's single source of truth is the root **`VERSION`** file (semver, e.g. `0.1.0`). `CMakeLists.txt` reads it at configure time (no hardcoded version), and the packaging script defaults to it. Bump everything in one step:
-
-```bash
-make bump VERSION=0.2.0     # rewrites VERSION + vcpkg.json (CMake reads VERSION automatically)
-git add VERSION vcpkg.json && git commit -m "Bump version to 0.2.0"
-git tag v0.2.0 && git push origin main --tags     # → CI builds and publishes the Release
-```
-
-The release workflow refuses to run if the pushed `v*` tag doesn't match the `VERSION` file, so a forgotten bump fails fast instead of shipping a mislabeled build. CMake also warns at configure time if `vcpkg.json`'s version drifts from `VERSION`.
-
-### Launch Options
-
-```bash
-jsengine                       # Load main.js from data/ folder
-jsengine -data path/to/dir     # Load main.js from specified folder
-jsengine -sysinit path/to/file # Override built-in sysinit.js with an external file (dev convenience)
-jsengine -rpgmv path/to/proj   # Boot a RPG Maker MV project directly using the built-in rpgmv_main.js
-jsengine -repl                 # Enable interactive REPL on stdin (type JS, get results)
-jsengine -replfile <dir>       # Enable file-channel REPL (write JS to <dir>/cmd, read JSON from <dir>/resp) — for AI / agent control
-jsengine -debug                # Enable debug logging
-jsengine -quiet                # Warnings and errors only
-```
-
-`-repl` / `-replfile` need the CMake option `JSENGINE_USE_REPL=ON` (default). Set OFF for embedded builds without stdin or to shrink the binary. The file-channel protocol (`<dir>/cmd` written via `cmd.tmp` → rename, response in `<dir>/resp` as `{"ok":bool,"result":"...","error":"..."}`) is designed so an external AI agent can drive jsengine end-to-end: evaluate JS, take screenshots via `captureScreen("foo.png")` (global), and write arbitrary bytes via `fs.writeBinary(path, buf)`.
-
-`-rpgmv` boots the built-in RPG Maker MV bootstrap (`src/rpgmv_main.js`) instead of `main.js`, with the supplied folder used as the data path. Use it to run any standard MV project (containing `data/System.json`, `js/`, `audio/`, `img/`, etc.) without copying a custom `main.js` into the project folder. Per-game save data is isolated under `%APPDATA%/jsengine_rpgmv/<gameTitle>/` (via `localStorage.setPath`).
-
-## Dependencies
-
-| Library | Source | Purpose |
-|---------|--------|---------|
-| SDL3 | FetchContent | Window management, input, file I/O |
-| SDL3_image | FetchContent | Image loading (BMP, JPG, PNG) |
-| GLAD | Local (glad/) | OpenGL ES 3.0 loader |
-| QuickJS-ng | FetchContent (pinned commit) | JavaScript engine (ES2023) |
-| miniaudio 0.11.25 | Local (src/audio/) | Audio engine (WAV, MP3, FLAC, OGG) |
-| ThorVG | FetchContent | 2D vector graphics (Canvas 2D API) |
-| FreeType / HarfBuzz | vcpkg | Font rasterizing / shaping (used through glyphware) |
-| zlib / libpng | vcpkg | Shared between SDL3_image and FreeType to avoid vendored conflicts |
-| libvorbis / libopus | vcpkg | OGG Vorbis / Opus audio decoding (also used by movie-player) |
-| libvpx | vcpkg | VP8 / VP9 video decoding (movie-player, optional via `JSENGINE_USE_MOVIE_PLAYER`) |
-| movie-player | FetchContent | WebM playback (wamsoft/movie-player) — VP8/VP9 + Vorbis/Opus via nestegg demux |
-| kzgpu | `../kzgpu` or FetchContent | SDL_GPU device / shader packs / 2D mesh renderer (GPU build only) |
-| kzpocket | `../kzpocket` or FetchContent | PocketJS embedding (`JSENGINE_USE_POCKET` only) |
-| glyphware | `../glyphware` or FetchContent | Font engine for all text (Canvas2D via the ThorVG gw loader, PocketJS UIs) |
-| PocketJS C SDK | `JSENGINE_POCKET_SDK_DIR` | PocketJS runtime (with `JSENGINE_USE_POCKET` only; build from the fork's `krkrz-text-provider` branch) |
-
-## Architecture
-
-### C++ Side
-
-- `src/main.cpp` — SDL3 callback entry point (SDL_AppInit / SDL_AppIterate / SDL_AppEvent / SDL_AppQuit). Routes input events to JsEngine via App.
-- `src/app.hpp / app.cpp` — `App` singleton. Manages the SDL window, GL context, and owns JsEngine.
-- `src/jsengine.hpp / jsengine.cpp` — `JsEngine` class. Manages the QuickJS runtime/context, JS file loading/execution, and event dispatch.
-- `src/webgl.h / webgl.cpp` — WebGL 2.0 compatible bindings (based on GLES 3.0).
-- `src/webaudio.h / webaudio.cpp` — Web Audio API bindings.
-- `src/canvas2d.h / canvas2d.cpp` — Canvas 2D API bindings (ThorVG-based).
-- `src/audio/` — AudioEngine / AudioStream (miniaudio + SDL3 audio).
-- `src/sysinit.js` — Built-in browser shim (window / document / HTMLCanvasElement / HTMLVideoElement / HTMLAudioElement / Image / XMLHttpRequest / fetch / document.fonts etc.). Embedded into the binary via CMake (`cmake/embed_js.cmake`) and auto-evaluated before `main.js`. Override at runtime with `-sysinit <path>` (skip rebuild while iterating on the shim).
-- `src/rpgmv_main.js` — Built-in RPG Maker MV bootstrap (pixi.js v4 loader, `rpg_core/managers/objects/scenes/sprites/windows/system` loader, `Canvas2D.loadFont` for GameFont, `localStorage.setPath` for per-game save isolation, `SceneManager` startup). Embedded via the same `cmake/embed_js.cmake` and evaluated when `-rpgmv <project>` is given.
-
-### JavaScript Lifecycle
-
-At startup, `main.js` is loaded as an **ES Module** from the base path (default: `data/`). The base path can be changed with the `-data` option. All relative paths in `loadScript()` and `fs.*` APIs are resolved from this base path.
-
-Since `main.js` runs as a module, **top-level `await` is supported**. You can use `await import(...)` or `await` any Promise directly at the top level.
-
-**Important:** ES Modules have their own scope — functions and variables declared at the top level are NOT automatically visible to the C++ engine. Lifecycle functions must be explicitly registered on `globalThis`:
+jsengine loads `main.js` from the data folder (default `data/`, change with `-data <dir>`) as an **ES module**
+(top-level `await` works). All relative paths (`loadScript`, `fs.*`, images, fonts, audio) resolve from that folder.
+Lifecycle functions must be put on `globalThis`:
 
 ```js
-function update(dt) { /* ... */ }
-function render() { /* ... */ }
-function done() { /* ... */ }
+// main.js (GLES build)
+const ctx = new Canvas2D(512, 128);
+Canvas2D.loadFont("fonts/NotoSansJP-Regular.otf");
+ctx.font = "32px Noto Sans JP";
+ctx.fillStyle = "#fff";
+ctx.fillText("こんにちは jsengine", 16, 64);
 
-// Register lifecycle functions for C++ callbacks
-globalThis.update = update;
-globalThis.render = render;
-globalThis.done = done;
+globalThis.update = (dt) => { /* dt = milliseconds since the last frame */ };
+globalThis.render = () => {
+    gl.clearColor(0.1, 0.1, 0.15, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    // ... draw ctx.texture with WebGL (GLES build) or gpu.drawTexture(ctx, 16, 16) (GPU build)
+};
+globalThis.done = () => {};
 ```
 
-| Function | Timing | Arguments |
-|----------|--------|-----------|
-| `globalThis.update(dt)` | Every frame | Elapsed milliseconds since last frame |
-| `globalThis.render()` | Every frame (after update) | None |
-| `globalThis.done()` | On app quit | None |
+- Full API: [`manual_gles.js`](manual_gles.js) / [`manual_gpu.js`](manual_gpu.js) (`manual.js` is the index).
+- Browser shims (window, document, Image, fetch, XMLHttpRequest, HTMLVideoElement …) are built in
+  (`src/sysinit.js`), so many browser libraries run unchanged in the GLES build (pixi.js v7, three.js r176).
+- Optional game framework in `data/framework/` (scenes, input actions, assets, sound, save slots, i18n, perf HUD).
 
-### Available JS APIs
+### Launch options
 
-- **`gl`** — WebGL2RenderingContext compatible object (global)
-- **`console.log()` / `console.error()`** — Output to SDL log
-- **`loadScript(path)`** — Load and execute additional JS files (global scope)
-- **`loadModule(path)`** — Load an ES Module and return its namespace (exports)
-- **`awaitPromise(promise)`** — Synchronously resolve a Promise (for use in non-module context)
-- **`addEventListener(type, callback)`** — Register browser-compatible event listeners
-- **`removeEventListener(type, callback)`** — Remove event listeners
-- **`fs`** — File System Access API (`readText`, `writeText`, `getFileHandle`, `getDirectoryHandle`, `exists`, `stat`, `mkdir`, `remove`, `rename`)
-- **`new AudioContext()`** — Web Audio API: `createBufferSource(path)` (file shortcut) / `createBufferSource()` + `.buffer`, `createGain()` + `gain.gain.linearRampToValueAtTime` for fade in/out, `decodeAudioData(arrayBuffer)`, `currentTime`, master volume. **AudioGroup extension** (`createGroup()` + `source.group = grp`) wraps `ma_sound_group` for stable BGM/SE volume control independent of JS GC.
-- **`new Canvas2D(w, h)`** — Canvas 2D API (bitmap-retained; rectangles, paths, text, drawImage, getImageData/putImageData, transforms, GL texture output)
-- **`Canvas2D.loadFont(path [, alias])`** — Register a font in the engine-wide font registry (glyphware); shared by Canvas2D text and `PocketUI`. `Canvas2D.listFonts()` / `Canvas2D.fontInfo(name)` query it
-- **`createImageBitmap(path)`** — Load image as RGBA pixel data
+```bash
+jsengine                       # data/main.js
+jsengine -data path/to/dir     # path/to/dir/main.js
+jsengine -debug | -quiet       # verbose logging | warnings and errors only
+jsengine -demo N               # (bundled demos) initial demo
+jsengine -repl                 # interactive REPL on stdin
+jsengine -replfile <dir>       # file-channel REPL for agents (<dir>/cmd → <dir>/resp)
+jsengine -sysinit <file>       # use an external browser shim instead of the built-in one (development)
+jsengine -rpgmv <project>      # GLES: boot an RPG Maker MV project folder directly
+jsengine -gpudriver <name>     # GPU: pick the SDL_GPU driver (vulkan / direct3d12 / metal)
+```
 
-### Input Events
-
-Input is received via the browser-standard `addEventListener` pattern. SDL3 events are converted to browser-compatible event objects.
-
-| Event | Description | Key Properties |
-|-------|-------------|----------------|
-| `keydown` / `keyup` | Keyboard | `key`, `code`, `keyCode`, `altKey`, `ctrlKey`, `shiftKey`, `metaKey`, `repeat` |
-| `mousedown` / `mouseup` / `mousemove` | Mouse | `clientX`, `clientY`, `button`, `buttons`, `movementX`, `movementY`, modifier keys |
-| `wheel` | Mouse wheel | `deltaX`, `deltaY`, `deltaZ`, `deltaMode`, `clientX`, `clientY`, modifier keys |
-| `touchstart` / `touchmove` / `touchend` / `touchcancel` | Touch | `touches[]`, `changedTouches[]` (each: `identifier`, `clientX`, `clientY`, `force`) |
-| `pointerdown` / `pointermove` / `pointerup` / `pointercancel` | Pointer (mouse/touch unified) | MouseEvent props + `pointerId`, `pointerType`, `isPrimary`, `pressure`, `width`, `height`, `tiltX`, `tiltY`, `twist` |
-| `gamepadconnected` / `gamepaddisconnected` | Gamepad | `gamepad` (Gamepad object: `id`, `index`, `connected`, `timestamp`, `mapping`, `axes[]`, `buttons[]`) |
-
-Use `navigator.getGamepads()` for polling the current gamepad state every frame.
-
-### WebGL Binding Coverage
-
-Covers the major WebGL 2.0 APIs including: shaders/programs, buffers (VBO/UBO), textures (2D/3D/CubeMap), framebuffers/renderbuffers, VAO, uniforms (scalar/vector/matrix), drawing (including instanced), state management, clearBuffer, Transform Feedback, Query, and Sampler. Array-style entry points (`uniform*v`, `uniformMatrix*fv`, `bufferData`, `bufferSubData`, `clearBuffer*v`) accept either TypedArray/ArrayBuffer or a plain JavaScript Array (the latter is needed by pixi v4's `uSamplers = [0,1,2,...]` sampler array setup).
-
-## API Reference
-
-See `manual.js` for a complete API listing in JavaScript-style documentation.
+The file-channel REPL lets an external AI agent drive jsengine end to end: evaluate JS, take screenshots with
+`captureScreen("shot.png")`, write files with `fs.writeBinary`. `-repl` / `-replfile` need `JSENGINE_USE_REPL=ON`
+(default).
 
 ## Demos
 
-`data/main.js` includes 12 demos switchable by key press.
+`data/main.js` picks the demo set for the build: **`data/main_gles.js`** or **`data/main_gpu.js`**. Both share
+the images, fonts, sounds, libraries and PocketJS UIs in `data/`. In both, **Tab opens a demo menu built with
+PocketJS** (`data/pocket/demo_menu.pkb`, source in `pocket/ui/demo_menu/`).
 
-Demo 1 displays a HUD overlay showing controls, demo list, and system information.
+GLES demos (`data/main_gles.js`):
 
 | Key | Demo |
 |-----|------|
-| **1** | Vertex-colored triangle (WASD movement, wheel alpha, HUD overlay) |
-| **2** | Canvas2D shapes (rectangles, circles, Bezier curves, transparency) |
-| **3** | Canvas2D text verification (5 pages via `[`/`]`: family/size, textAlign/textBaseline, measureText, multilingual + textLocale, stroke/transform/getImageData) |
-| **4** | Canvas2D animation (rotating shapes, orbital circles) |
-| **5** | pixi.js v7.4.3 test (Graphics drawing, animation) |
-| **6** | Canvas2D drawImage / getImageData / putImageData test |
-| **7** | Canvas2D dirty rect partial update test |
-| **8** | three.js r176 test (cube, sphere, floor plane, ESM) |
-| **9** | three-vrm v3 VRM avatar display (MToon shader, SkinnedMesh) |
-| **0** | pixi.ui v1.2.4 widget showcase (Button / CheckBox / Slider / ProgressBar / ScrollBox) |
-| **-** | Scene Showcase: SceneManager + Input + Assets + SoundManager + SaveData + I18n + PerfHud framework demo (Boot → Title / Menu / Settings / Game / Pause / SaveLoad / Keybind) with BGM, SE, a 3-slider volume settings page, 3-slot save with continue/load, a rebindable input UI (Input.captureNext), live en/ja/zh-CN locale switching (all persisted in localStorage), and an F3-toggled FPS / ms / draw-call overlay |
-| **=** | Fancy UI Showcase: pixi.ui FancyButton (hover/press scale anim via real tweedle.js), UIEffects (flash / ripple / bounce / toast), SceneManager.replaceWithFade scene transition, animated progress bar, flowing background lines |
-| **Space** | Play beep sound |
-| **R** | Reset |
+| **1** | Vertex-colored triangle (WASD / mouse drag / wheel alpha) with a Canvas2D HUD |
+| **2** | Canvas2D shapes |
+| **3** | Canvas2D text (5 pages with `[` / `]`: fonts, align/baseline, measureText, multilingual, stroke/transform) |
+| **4** | Canvas2D animation |
+| **5** | pixi.js v7 |
+| **6** | Canvas2D drawImage / getImageData / putImageData |
+| **7** | Canvas2D dirty-rect partial updates |
+| **8** | three.js r176 |
+| **9** | three-vrm VRM avatar |
+| **0** | pixi.ui widgets |
+| **-** | Framework showcase (scenes, input rebinding, BGM/SE, save slots, en/ja/zh-CN, F3 perf HUD) |
+| **=** | Fancy UI showcase (tweens, effects, fade transitions) |
+| **\\** | WebM video (`data/title.webm`, not in the release ZIP); Shift+\\ toggles native / HTMLVideoElement |
+| **P** | PocketJS showcase (`data/pocket/showcase.pkb`) |
 
-Use `-demo N` to select the initial demo mode at launch.
+GPU demos (`data/main_gpu.js`): **1** shapes & images (blend modes, rotation, clipping) · **2** Canvas2D text ·
+**3** Canvas2D vector animation · **4** textured wave mesh (`gpu.drawMesh`) · **5** batched sprites (↑↓ count) ·
+**6** CPU-updated texture · **7** WebM video · **8** audio (BGM fade, SE, AudioGroup) · **9** PocketJS showcase.
+`[` / `]` cycle, F3 toggles the help panel.
 
-Place font files in `data/fonts/` (e.g., OpenSans, Roboto).
+Browser reference pages for some GLES demos (`docs/demo{N}_reference.html` + `docs/demo{N}_verification.md`) run
+the same drawing code in a browser for side-by-side comparison (`python -m http.server 8000` at the repo root,
+then open `http://localhost:8000/docs/demoN_reference.html`).
 
-### Browser reference pages
+## PocketJS UI (PocketUI)
 
-`docs/demo{N}_reference.html` (for Demo 2, 3, 4, 6, 7, 10) execute the same rendering code in a browser as a ground-truth reference (Canvas 2D for 2/3/4/6/7, same pixi.ui lib for 10). Use them side-by-side with jsengine to isolate rendering differences. Each demo also has a `docs/demo{N}_verification.md` (or `demo3_text_verification.md`) describing expected appearance and common failure modes. Serve the project root via HTTP to view them:
+[PocketJS](https://github.com/wamsoft/pocketjs) UIs are written in TSX with Solid, compiled to a package (`.pkb`)
+and run inside jsengine by the `PocketUI` class (both builds). Text uses the same font registry as Canvas2D
+(`Canvas2D.loadFont`).
 
-```bash
-cd D:/test/jsengine
-python -m http.server 8000
-# then open http://localhost:8000/docs/demoN_reference.html
+```js
+const ui = new PocketUI("pocket/showcase.pkb", { fonts: ["Noto Sans JP"] });
+// update: ui.buttons = PocketUI.BUTTON_DOWN | ...; ui.setPointer(x, y, down); ui.tick(); ui.receive() ...
+// render: ui.draw(0, 0, 2);   // 640x360 logical UI drawn at 2x, text re-rasterized at that size
 ```
+
+- How to build screens: **[`docs/pocketjs_guide.md`](docs/pocketjs_guide.md)**.
+- Samples: `samples/pocket_hello/` (minimal), `samples/pocket_showcase/` (a richer UI: tabs, arc gauges, sliders,
+  switches, dialogs, toasts, animation), plus the demo menu. `data/utils/pocket_app.js` wraps the input / message boilerplate.
+- Rebuild a UI package: `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout> -Ui <ui dir> -Out <file.pkb>`.
+- GLES build: `ui.draw` renders through a small GLES implementation of the kzgpu mesh table and restores GL state,
+  so it can be layered over WebGL / pixi.js. `{ texture: true }` also exposes the CPU-rasterized UI as `ui.data`
+  and (GLES) `ui.texture`.
+
+PocketUI is on by default (`JSENGINE_USE_POCKET=ON`). It needs the PocketJS C SDK, which CMake builds itself
+(`cmake/pocket_sdk.cmake`) from `../pocketjs` or, if absent, from GitHub (`wamsoft/pocketjs`, branch
+`krkrz-text-provider`, which adds the text-measurement hook) using **bun** and **cargo**; the result is cached
+in the build folder (`pocket-sdk/`). Without bun / cargo the build continues without PocketUI (with a warning).
+Use `-DJSENGINE_POCKET_SDK_DIR=<sdk>` for a prebuilt SDK, or `-DJSENGINE_USE_POCKET=OFF` to leave it out.
 
 ## Standalone samples
 
-Self-contained samples launched with `-data samples/<name>` (independent from the default `data/`):
+Launched with `-data samples/<name>`:
 
-- **`samples/vrm_starter/`** — VRM base system (**vrmkit** reusable ESM library) plus two template
-  modes: a 3D walk-around mode (WASD movement, third-person camera, VRMA emotes, NPC dialogue)
-  and a novel-game style mode (telephoto 2D-like framing, message window, typewriter text,
-  choices, expression / VRMA / camera scripting). Switch modes with Tab. VRMA playback is powered
-  by the bundled `@pixiv/three-vrm-animation` v3.5.1. See `samples/vrm_starter/README.md` for the
-  API reference and asset setup (VRM models and the VRMA motion pack are **not** in the repo for
-  license reasons — download links are in that README).
-- **`samples/anime25d/`** — port of [Anime2.5DRig](https://github.com/852wa/Anime2.5DRig) (MIT):
-  drop-in auto-rigged 2.5D avatars from layered PSD files (mesh-warp rendering, stencil-clipped
-  irises, dual-spring hair physics, idle / blink / lip-sync animation). Split into an embeddable
-  library (`rig25d/`: PSD→rig data builder with binary caching, display runtime, test UI panel).
-  Model PSDs are **not** in the repo — see `samples/anime25d/README.md`.
-- **`samples/gpu_hello/`** — tour of the `gpu` 2D API for the SDL_GPU build (`JSENGINE_RENDER=GPU`):
-  rects, images, rotation, clipping, Canvas2D text overlay and a CPU-updated texture.
-- **`samples/pocket_hello/`** — a PocketJS UI (`ui/main.tsx`) running inside jsengine via `PocketUI`
-  (`JSENGINE_USE_POCKET=ON`, GLES or GPU build): keyboard focus / mouse, messages both ways; `T` switches between
-  direct drawing and the CPU texture in the GLES build.
+- **`samples/vrm_starter/`** (GLES) — VRM base system (**vrmkit** ESM library) with a 3D walk-around mode and a
+  novel-game mode; VRMA playback. Models / motions are not in the repo — see its README.
+- **`samples/anime25d/`** (GLES) — port of [Anime2.5DRig](https://github.com/852wa/Anime2.5DRig) (MIT): auto-rigged
+  2.5D avatars from layered PSDs. Model PSDs are not in the repo — see its README.
+- **`samples/gpu_hello/`** (GPU) — minimal tour of the `gpu` 2D API.
+- **`samples/pocket_hello/`** (both) — minimal PocketJS UI; `T` switches direct drawing / CPU texture (GLES).
+- **`samples/pocket_showcase/`** (both) — a richer PocketJS UI (four tabs: home, status gauges, settings with
+  sliders / switches, a picture book with dialogs). The same `.pkb` is Demo 14 (GLES) / Demo 9 (GPU).
+
+## Build details
+
+### CMake options
+
+| Option | Default | |
+|---|---|---|
+| `JSENGINE_RENDER` | `GLES` | `GLES` or `GPU` (exclusive; use separate build folders) |
+| `JSENGINE_USE_POCKET` | `ON` | PocketUI (needs bun + cargo for the SDK, or `JSENGINE_POCKET_SDK_DIR`) |
+| `JSENGINE_USE_MOVIE_PLAYER` | `ON` | WebM playback (`MoviePlayer`, `HTMLVideoElement`) |
+| `JSENGINE_USE_REPL` | `ON` | `-repl` / `-replfile` |
+| `USE_LOCAL_THORVG` | `OFF` | build ThorVG from `../thorvg` instead of fetching `wtnbgo/thorvg` (branch `cmake`) |
+| `KZGPU_DIR` / `KZPOCKET_DIR` / `GLYPHWARE_DIR` / `POCKETJS_DIR` | `../<name>` | local checkouts; fetched from GitHub when missing |
+
+Presets: `x64-windows`, `x64-linux`, `x64-macos`, `arm64-android`, `x64-android` (`make` picks one per OS;
+override with `PRESET=<name>`).
+
+### Dependencies
+
+| Library | Source | Purpose |
+|---------|--------|---------|
+| SDL3 / SDL3_image | FetchContent | Window, input, file I/O, audio device, image loading |
+| QuickJS-ng | FetchContent (pinned commit) | JavaScript engine (ES2023) |
+| GLAD | Local (`glad/`) | OpenGL ES 3.0 loader (GLES build) |
+| kzgpu | `../kzgpu` or FetchContent | SDL_GPU device, shader packs, 2D mesh renderer (GPU build) |
+| ThorVG | FetchContent (`wtnbgo/thorvg`) | Canvas 2D vector rendering (text through its glyphware loader) |
+| glyphware | `../glyphware` or FetchContent | Font engine for all text (Canvas2D and PocketUI) |
+| FreeType / HarfBuzz | vcpkg | Rasterizing / shaping (used by glyphware) |
+| kzpocket | `../kzpocket` or FetchContent | PocketJS embedding |
+| PocketJS C SDK | built by CMake from `../pocketjs` or GitHub | PocketJS runtime |
+| miniaudio 0.11 | Local (`src/audio/`) | Audio engine (WAV, MP3, FLAC, OGG Vorbis / Opus) |
+| libvorbis / libopus / libvpx | vcpkg | Audio / video decoding |
+| movie-player | FetchContent (`wamsoft/movie-player`) | WebM playback |
+| zlib / libpng | vcpkg | Shared by SDL3_image and FreeType |
+
+### Packaging / release (Windows)
 
 ```bash
-jsengine.exe -data samples/vrm_starter
-# or: make run ARGS="-data samples/vrm_starter"
+make package                     # → dist/jsengine-<version>-win64.zip
+make package VERSION=1.0.0
 ```
+
+`tools/package_win.ps1` is the single source of truth for the release layout: `jsengine.exe`, SDL DLLs,
+`README.md`, `manual*.js`, `docs/pocketjs_guide.md`, `data/` (without the large `data/title.webm`), git-tracked
+`samples/` and launcher batch files. Pushing a `v*` tag runs `.github/workflows/release-win.yml`, which builds
+(including the PocketJS SDK) on `windows-latest`, packages with the same script and publishes a GitHub Release.
+
+The version lives in the root **`VERSION`** file (`CMakeLists.txt` reads it). `make bump VERSION=x.y.z` rewrites
+`VERSION` and `vcpkg.json`; then commit, `git tag vX.Y.Z`, `git push --tags`. The workflow rejects a tag that
+does not match `VERSION`.
+
+## Source layout
+
+- `src/main.cpp`, `src/app.*` — SDL3 callback entry point, window, GL context or SDL_GPU device, frame loop.
+- `src/jsengine.*` — QuickJS runtime, module loading, lifecycle calls, input event dispatch.
+- `src/webgl.*` (GLES) — WebGL 2.0 binding. `src/gpu2d.*` (GPU) — `gpu` API and the kzgpu host table.
+- `src/canvas2d.*` — Canvas 2D (ThorVG). `src/fonts.*` — engine-wide font registry (glyphware).
+- `src/pocketui.*` — `PocketUI`. `src/gles_mesh2d.*` (GLES) — kzgpu 2D mesh table on OpenGL ES.
+- `src/webaudio.*`, `src/audio/` — Web Audio. `src/video.*` — `MoviePlayer`. `src/webgamepad.*` — Gamepad API.
+- `src/repl.*` — REPL. `src/sysinit.js` — built-in browser shim. `src/rpgmv_main.js` — RPG Maker MV bootstrap.
+- `pocket/host/` — PocketJS host contract (`pocket.host.json`, generated `export/pocket_profile.h`).
+  `pocket/ui/demo_menu/` — source of the demo menu (`data/pocket/demo_menu.pkb`); the showcase UI
+  (`data/pocket/showcase.pkb`) is built from `samples/pocket_showcase/ui/`.
+- `data/utils/pocket_app.js` / `pocket_menu.js` — `PocketApp` (input / message boilerplate) and `PocketMenu` (the demo menu).
 
 ## License
 
@@ -296,14 +239,15 @@ This project is licensed under the [MIT License](LICENSE).
 | [GLAD](https://github.com/Dav1dde/glad) | MIT License / Public Domain | OpenGL ES 3.0 loader (bundled in glad/) |
 | [miniaudio](https://miniaud.io/) | MIT-0 / Public Domain | Audio engine (bundled in src/audio/) |
 | [ThorVG](https://www.thorvg.org/) | MIT License | 2D vector graphics |
-| [libvorbis](https://xiph.org/vorbis/) | BSD License | Vorbis audio decoding (optional) |
-| [libogg](https://xiph.org/ogg/) | BSD License | Ogg container format (optional) |
-| [opusfile](https://opus-codec.org/) | BSD License | Opus audio decoding (optional) |
+| [libvorbis](https://xiph.org/vorbis/) | BSD License | Vorbis audio decoding |
+| [libogg](https://xiph.org/ogg/) | BSD License | Ogg container format |
+| [opusfile](https://opus-codec.org/) | BSD License | Opus audio decoding |
+| [libvpx](https://www.webmproject.org/) | BSD License | VP8 / VP9 decoding |
 | [pixi.js](https://pixijs.com/) v7.4.3 | MIT License | 2D renderer (bundled in data/lib/) |
 | [three.js](https://threejs.org/) r176 | MIT License | 3D graphics (ESM, bundled in data/lib/) |
-| [kzgpu](https://github.com/wamsoft/kzgpu) | MIT License | SDL_GPU library (GPU build only) |
-| [kzpocket](https://github.com/wamsoft/kzpocket) | MIT License | PocketJS embedding (`JSENGINE_USE_POCKET` only) |
-| [PocketJS](https://github.com/wamsoft/pocketjs) | MIT License | UI runtime (`JSENGINE_USE_POCKET` only) |
+| [kzgpu](https://github.com/wamsoft/kzgpu) | MIT License | SDL_GPU library (GPU build) |
+| [kzpocket](https://github.com/wamsoft/kzpocket) | MIT License | PocketJS embedding |
+| [PocketJS](https://github.com/wamsoft/pocketjs) | MIT License | UI runtime |
 | [glyphware](https://github.com/wamsoft/glyphware) | MIT License | Font engine |
 | [SheenBidi](https://github.com/Tehreer/SheenBidi) | Apache-2.0 | Bidirectional text (via glyphware) |
 

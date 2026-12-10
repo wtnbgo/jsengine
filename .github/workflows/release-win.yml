@@ -46,6 +46,17 @@ jobs:
       - name: Setup Ninja
         uses: seanmiddleditch/gha-setup-ninja@v6
 
+      # PocketJS の C SDK を CMake が作る (cmake/pocket_sdk.cmake) のに bun と Rust が要る。
+      # PocketJS のソースは GitHub (wamsoft/pocketjs) から取る
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Rust (PocketJS SDK)
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target x86_64-pc-windows-msvc
+          rustup default 1.98.1
+
       # windows-latest にプリインストールされた vcpkg を使う
       - name: Set VCPKG_ROOT
         shell: pwsh

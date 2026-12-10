@@ -26,7 +26,7 @@ savedata
 .venv/
 test/
 test2/
-# samples: vrm_starter / anime25d / gpu_hello / pocket_hello のコードのみ track する。
+# samples: vrm_starter / anime25d / gpu_hello / pocket_hello / pocket_showcase のコードのみ track する。
 # モデル (.vrm / .psd) と VRMA モーションパックは容量とライセンス
 # (二次配布不可) のため除外 — 入手方法は各 samples/*/README.md 参照
 samples/*
@@ -38,6 +38,7 @@ samples/anime25d/psd/
 samples/anime25d/*.png
 !samples/gpu_hello
 !samples/pocket_hello
+!samples/pocket_showcase
 dist/
 data/title.webm
 node_modules/
@@ -49,3 +50,8 @@ samples/*/ui/node_modules/
 samples/*/ui/dist/
 samples/*/ui/.pocket/
 !samples/pocket_hello/ui/package.json
+!samples/pocket_showcase/ui/package.json
+pocket/ui/*/node_modules/
+pocket/ui/*/dist/
+pocket/ui/*/.pocket/
+!pocket/ui/*/package.json

@@ -3,7 +3,7 @@
     Windows 向けリリース zip を組み立てる。
 
 .DESCRIPTION
-    ビルド済みの実行ファイル + 必要 DLL + data フォルダ + README.md + manual.js を
+    ビルド済みの実行ファイル + 必要 DLL + data フォルダ + README.md + manual*.js + docs/pocketjs_guide.md を
     ステージングフォルダに集めて zip 化する。 リリース構成は zip ルート直下に:
 
         jsengine-<version>-win64/
@@ -11,7 +11,8 @@
           SDL3.dll
           SDL3_image.dll
           README.md
-          manual.js
+          manual.js / manual_gles.js / manual_gpu.js
+          docs/pocketjs_guide.md
           data/            (title.webm は除外)
           samples/         (git 管理対象のみ = モデル/PSD 等の非同梱アセットは入らない)
           run_demos.bat        (内蔵デモ集 = data/ で起動)
@@ -99,7 +100,10 @@ foreach ($dll in @("SDL3.dll", "SDL3_image.dll")) {
 
 # --- ドキュメント ---
 Copy-Item (Join-Path $repoRoot "README.md") $stageDir
-Copy-Item (Join-Path $repoRoot "manual.js") $stageDir
+foreach ($m in @("manual.js", "manual_gles.js", "manual_gpu.js")) { Copy-Item (Join-Path $repoRoot $m) $stageDir }
+$docsDst = Join-Path $stageDir "docs"
+New-Item -ItemType Directory -Force $docsDst | Out-Null
+Copy-Item (Join-Path $repoRoot "docs/pocketjs_guide.md") $docsDst
 
 # --- data フォルダ (title.webm は除外) ---
 $dataDst = Join-Path $stageDir "data"

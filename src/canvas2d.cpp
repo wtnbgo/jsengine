@@ -21,6 +21,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <algorithm>
 #include <vector>
 #include <string>
 
@@ -95,6 +96,33 @@ static Color4 parse_color(const char *str) {
     } else if (strncmp(str, "rgb(", 4) == 0) {
         float r,g,b; sscanf(str+4, "%f,%f,%f", &r,&g,&b);
         c.r=(uint8_t)r; c.g=(uint8_t)g; c.b=(uint8_t)b;
+    } else if (strncmp(str, "hsl", 3) == 0) {
+        // hsl(h, s%, l%) / hsla(h, s%, l%, a)。 区切りはカンマ・空白・% を読み飛ばす
+        const char *p = strchr(str, '(');
+        float v[4] = {0, 0, 0, 1};
+        int n = 0;
+        while (p && *p && n < 4) {
+            while (*p && (*p == '(' || *p == ',' || *p == ' ' || *p == '%' || *p == '/')) p++;
+            char *end = nullptr;
+            float f = strtof(p, &end);
+            if (end == p) break;
+            v[n++] = f;
+            p = end;
+        }
+        float h = fmodf(v[0], 360.0f); if (h < 0) h += 360.0f;
+        float sa = std::clamp(v[1] / 100.0f, 0.0f, 1.0f), l = std::clamp(v[2] / 100.0f, 0.0f, 1.0f);
+        float q = l < 0.5f ? l * (1 + sa) : l + sa - l * sa, pp = 2 * l - q;
+        auto hue = [&](float t) {
+            if (t < 0) t += 1; if (t > 1) t -= 1;
+            if (t < 1.0f / 6) return pp + (q - pp) * 6 * t;
+            if (t < 0.5f) return q;
+            if (t < 2.0f / 3) return pp + (q - pp) * (2.0f / 3 - t) * 6;
+            return pp;
+        };
+        c.r = (uint8_t)std::lround(hue(h / 360 + 1.0f / 3) * 255);
+        c.g = (uint8_t)std::lround(hue(h / 360) * 255);
+        c.b = (uint8_t)std::lround(hue(h / 360 - 1.0f / 3) * 255);
+        c.a = (uint8_t)std::lround(std::clamp(v[3], 0.0f, 1.0f) * 255);
     } else if (strcmp(str,"white")==0) { c.r=c.g=c.b=255; }
     else if (strcmp(str,"red")==0) { c.r=255; }
     else if (strcmp(str,"green")==0) { c.g=128; }
