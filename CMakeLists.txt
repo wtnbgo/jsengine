@@ -47,6 +47,7 @@ option(JSENGINE_USE_POCKET "PocketJS UI via kzpocket (JSENGINE_RENDER=GPU only)"
 set(JSENGINE_POCKET_SDK_DIR "" CACHE PATH "PocketJS C SDK directory (JSENGINE_USE_POCKET)")
 set(KZPOCKET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzpocket" CACHE PATH "kzpocket source directory (fetched from GitHub if missing)")
 set(JSENGINE_KZPOCKET_TAG "main" CACHE STRING "kzpocket git revision when fetched")
+# フォントエンジン glyphware (全ビルドで使う)
 set(GLYPHWARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../glyphware" CACHE PATH "glyphware source directory (fetched from GitHub if missing)")
 set(JSENGINE_GLYPHWARE_TAG "master" CACHE STRING "glyphware git revision when fetched")
 option(JSENGINE_USE_MOVIE_PLAYER "Enable WebM video playback via movie-player module" ON)
@@ -165,7 +166,9 @@ set(TVG_LOADER_JPG OFF CACHE BOOL "Enable JPG Loader" FORCE)
 set(TVG_LOADER_LOTTIE OFF CACHE BOOL "Enable Lottie Loader" FORCE)
 # TTF と FT は排他的: FT (FreeType + HarfBuzz) を有効にして多言語テキストレンダリングを使用
 set(TVG_LOADER_TTF OFF CACHE BOOL "Enable TTF Loader" FORCE)
-set(TVG_LOADER_FT ON CACHE BOOL "Enable FreeType+HarfBuzz multilingual text loader" FORCE)
+# 文字は gw ローダー (シェイピング・アウトラインを glyphware から受ける。 橋渡しは src/fonts.cpp)
+set(TVG_LOADER_FT OFF CACHE BOOL "Enable FreeType+HarfBuzz multilingual text loader" FORCE)
+set(TVG_LOADER_GW ON CACHE BOOL "Enable host-bridge (glyphware) text loader" FORCE)
 set(TVG_LOADER_WEBP OFF CACHE BOOL "Enable WebP Loader" FORCE)
 set(TVG_LOG OFF CACHE BOOL "Enable log message" FORCE)
 set(TVG_FILE_IO ON CACHE BOOL "Enable File IO calls" FORCE)
@@ -186,17 +189,12 @@ if(NOT TARGET harfbuzz AND NOT TARGET harfbuzz::harfbuzz)
 	find_package(harfbuzz CONFIG REQUIRED)
 endif()
 
-# --- PocketJS UI (kzpocket + glyphware) ---
-if(JSENGINE_USE_POCKET)
-	if(NOT JSENGINE_RENDER STREQUAL "GPU")
-		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_RENDER=GPU")
-	endif()
-	if(NOT JSENGINE_POCKET_SDK_DIR)
-		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_POCKET_SDK_DIR (PocketJS C SDK)")
-	endif()
-	# glyphware (文字のシェイピング・ラスタライズ。 吉里吉里Z と同じフォントエンジン)。
-	# SDL が BUILD_SHARED_LIBS=ON をキャッシュに残すので、 このブロックの中は静的ライブラリで作る
-	set(BUILD_SHARED_LIBS OFF)
+# --- glyphware (全ビルド共通のフォントエンジン。 吉里吉里Z と同じ) ---
+# フォントは src/fonts.cpp の登録に一本化し、 ThorVG (Canvas2D の文字) は gw ローダー経由で、
+# PocketUI は kzpocket の GlyphwareTextSource 経由で、 同じフォントのバイト列を使う。
+# SDL が BUILD_SHARED_LIBS=ON をキャッシュに残すので、 この間は静的ライブラリで作る
+set(BUILD_SHARED_LIBS OFF)
+if(NOT TARGET glyphware)
 	set(GLYPHWARE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 	set(GLYPHWARE_INSTALL OFF CACHE BOOL "" FORCE)
 	if(EXISTS "${GLYPHWARE_DIR}/CMakeLists.txt")
@@ -205,6 +203,16 @@ if(JSENGINE_USE_POCKET)
 		message(STATUS "glyphware: ${GLYPHWARE_DIR} not found, fetching wamsoft/glyphware@${JSENGINE_GLYPHWARE_TAG}")
 		FetchContent_Declare(glyphware GIT_REPOSITORY https://github.com/wamsoft/glyphware.git GIT_TAG ${JSENGINE_GLYPHWARE_TAG})
 		FetchContent_MakeAvailable(glyphware)
+	endif()
+endif()
+
+# --- PocketJS UI (kzpocket) ---
+if(JSENGINE_USE_POCKET)
+	if(NOT JSENGINE_RENDER STREQUAL "GPU")
+		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_RENDER=GPU")
+	endif()
+	if(NOT JSENGINE_POCKET_SDK_DIR)
+		message(FATAL_ERROR "JSENGINE_USE_POCKET needs JSENGINE_POCKET_SDK_DIR (PocketJS C SDK)")
 	endif()
 	# kzpocket は jsengine の qjs を使う (QuickJS を 2 つ入れない)
 	set(KZPOCKET_SDK_DIR "${JSENGINE_POCKET_SDK_DIR}" CACHE PATH "" FORCE)
@@ -219,8 +227,8 @@ if(JSENGINE_USE_POCKET)
 	if(NOT TARGET kzpocket_glyphware)
 		message(FATAL_ERROR "kzpocket_glyphware was not built (glyphware target missing)")
 	endif()
-	unset(BUILD_SHARED_LIBS)
 endif()
+unset(BUILD_SHARED_LIBS)
 
 # --- ThorVG ---
 # 開発用: USE_LOCAL_THORVG=ON で ../thorvg のローカルチェックアウトを直接使う。
@@ -305,6 +313,7 @@ set(SOURCES
 	src/webaudio.cpp
 	src/webgamepad.cpp
 	src/canvas2d.cpp
+	src/fonts.cpp
 	src/audio/AudioEngine.cpp
 	src/audio/AudioStream.cpp
 	src/image_decode_pool.cpp
@@ -410,6 +419,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 	SDL3_image::SDL3_image
 	# glm::glm   # 現在未使用
 	thorvg
+	glyphware
 	freetype
 	harfbuzz::harfbuzz
 	qjs

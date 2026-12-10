@@ -175,11 +175,14 @@ se.start();
 // flush() で GL テクスチャにアップロードし、WebGL から利用可能。
 // browser_shim.js の getContext("2d") が返す 2D コンテキストとしても使用される。
 
-Canvas2D.loadFont("font.ttf");                          // フォントファイル読み込み（ファイル名 / family / "family Style" で参照可能）
+// フォントは jsengine 全体の登録 (glyphware、 吉里吉里Z と同じフォントエンジン) に入る。
+// Canvas2D の文字と PocketUI が同じ登録を使う。 登録順がフォールバックの順 (どのフォントにも無い文字は U+FFFD)
+Canvas2D.loadFont("font.ttf");                          // フォントファイル読み込み（ファイル名 / family / "family Style" で参照可能）。 戻り値は引く名前
 Canvas2D.loadFont("font.ttf", "MyFont");                // alias 名で登録（任意のフォント名で使用可能）
 
-// ロード済みフォントの内部 family / style 名を取得 (見つからなければ null)
-var info = Canvas2D.fontInfo("NotoSansJP-Regular");      // => { family: "Noto Sans JP", style: "Regular" }
+// ロード済みフォントの名前と内部 family / style 名を取得 (見つからなければ null)
+var info = Canvas2D.fontInfo("NotoSansJP-Regular");      // => { name: "NotoSansJP-Regular", family: "Noto Sans JP", style: "Regular" }
+var list = Canvas2D.listFonts();                         // => [{ name, family, style }, ...] 登録順
 // ctx.font は "サイズpx ファイル名" / "サイズpx 'family 名'" / 'サイズpx "family Style"' のいずれでも指定可
 
 var ctx = new Canvas2D(512, 512);                        // オフスクリーンキャンバス作成
@@ -220,7 +223,7 @@ ctx.clip();                                              // 現在のパスを�
 ctx.font = "24px FontName";                              // "サイズpx フォント名"
 ctx.textAlign = "left";                                  // "left" | "center" | "right" | "start" | "end"
 ctx.textBaseline = "alphabetic";                         // "top" | "hanging" | "middle" | "alphabetic" | "ideographic" | "bottom"
-ctx.textLocale = "ja-JP";                                // BCP47 (ThorVG FT loader の HarfBuzz 言語ヒント)。"zh-CN"/"zh-TW" 等
+ctx.textLocale = "ja-JP";                                // BCP47 (シェイピングの言語ヒント)。"zh-CN"/"zh-TW" 等
 ctx.fillText("Hello", x, y);                             // y は textBaseline で指定した位置に対応
 ctx.strokeText("Hello", x, y);
 var m = ctx.measureText("Hello");
@@ -532,7 +535,8 @@ tex.release();                         // すぐ手放す (しなくても GC �
 // ************************************************************
 // PocketJS (TSX/Solid) でコンパイルした UI パッケージ (.pkb) を動かし、 gpu の描画先に描く。
 // 文字は glyphware (吉里吉里Z と同じフォントエンジン) で組む。 typeof PocketUI で有無を確かめる。
-var ui = new PocketUI("hello.pkb", { fonts: ["fonts/NotoSansJP-Regular.otf", ...] }); // fonts はフォールバックの順
+var ui = new PocketUI("hello.pkb", { fonts: ["Noto Sans JP", "fonts/x.ttf", ...] }); // fonts はフォールバックの順 (名前かパス)
+// fonts を省くと Canvas2D.loadFont で登録済みの全フォントを登録順に使う
 ui.width; ui.height;                   // UI の論理サイズ (ホスト契約 pocket/host/pocket.host.json: 640x360)
 // update(dt) の中で:
 ui.buttons = PocketUI.BUTTON_DOWN | PocketUI.BUTTON_CIRCLE;   // 押されているボタン (ビットの和)

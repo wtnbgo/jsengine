@@ -124,14 +124,14 @@ jsengine -quiet                # Warnings and errors only
 | QuickJS-ng | FetchContent (pinned commit) | JavaScript engine (ES2023) |
 | miniaudio 0.11.25 | Local (src/audio/) | Audio engine (WAV, MP3, FLAC, OGG) |
 | ThorVG | FetchContent | 2D vector graphics (Canvas 2D API) |
-| FreeType / HarfBuzz | vcpkg | Multilingual text shaping (ThorVG FT loader) |
+| FreeType / HarfBuzz | vcpkg | Font rasterizing / shaping (used through glyphware) |
 | zlib / libpng | vcpkg | Shared between SDL3_image and FreeType to avoid vendored conflicts |
 | libvorbis / libopus | vcpkg | OGG Vorbis / Opus audio decoding (also used by movie-player) |
 | libvpx | vcpkg | VP8 / VP9 video decoding (movie-player, optional via `JSENGINE_USE_MOVIE_PLAYER`) |
 | movie-player | FetchContent | WebM playback (wamsoft/movie-player) — VP8/VP9 + Vorbis/Opus via nestegg demux |
 | kzgpu | `../kzgpu` or FetchContent | SDL_GPU device / shader packs / 2D mesh renderer (GPU build only) |
 | kzpocket | `../kzpocket` or FetchContent | PocketJS embedding (GPU build with `JSENGINE_USE_POCKET` only) |
-| glyphware | `../glyphware` or FetchContent | Text shaping / rasterizing for PocketJS UIs (with `JSENGINE_USE_POCKET` only) |
+| glyphware | `../glyphware` or FetchContent | Font engine for all text (Canvas2D via the ThorVG gw loader, PocketJS UIs) |
 | PocketJS C SDK | `JSENGINE_POCKET_SDK_DIR` | PocketJS runtime (with `JSENGINE_USE_POCKET` only; build from the fork's `krkrz-text-provider` branch) |
 
 ## Architecture
@@ -185,7 +185,7 @@ globalThis.done = done;
 - **`fs`** — File System Access API (`readText`, `writeText`, `getFileHandle`, `getDirectoryHandle`, `exists`, `stat`, `mkdir`, `remove`, `rename`)
 - **`new AudioContext()`** — Web Audio API: `createBufferSource(path)` (file shortcut) / `createBufferSource()` + `.buffer`, `createGain()` + `gain.gain.linearRampToValueAtTime` for fade in/out, `decodeAudioData(arrayBuffer)`, `currentTime`, master volume. **AudioGroup extension** (`createGroup()` + `source.group = grp`) wraps `ma_sound_group` for stable BGM/SE volume control independent of JS GC.
 - **`new Canvas2D(w, h)`** — Canvas 2D API (bitmap-retained; rectangles, paths, text, drawImage, getImageData/putImageData, transforms, GL texture output)
-- **`Canvas2D.loadFont(path)`** — Load font file for ThorVG
+- **`Canvas2D.loadFont(path [, alias])`** — Register a font in the engine-wide font registry (glyphware); shared by Canvas2D text and `PocketUI`. `Canvas2D.listFonts()` / `Canvas2D.fontInfo(name)` query it
 - **`createImageBitmap(path)`** — Load image as RGBA pixel data
 
 ### Input Events
@@ -296,7 +296,7 @@ This project is licensed under the [MIT License](LICENSE).
 | [kzgpu](https://github.com/wamsoft/kzgpu) | MIT License | SDL_GPU library (GPU build only) |
 | [kzpocket](https://github.com/wamsoft/kzpocket) | MIT License | PocketJS embedding (`JSENGINE_USE_POCKET` only) |
 | [PocketJS](https://github.com/wamsoft/pocketjs) | MIT License | UI runtime (`JSENGINE_USE_POCKET` only) |
-| [glyphware](https://github.com/wamsoft/glyphware) | MIT License | Text engine (`JSENGINE_USE_POCKET` only) |
-| [SheenBidi](https://github.com/Tehreer/SheenBidi) | Apache-2.0 | Bidirectional text (via glyphware, `JSENGINE_USE_POCKET` only) |
+| [glyphware](https://github.com/wamsoft/glyphware) | MIT License | Font engine |
+| [SheenBidi](https://github.com/Tehreer/SheenBidi) | Apache-2.0 | Bidirectional text (via glyphware) |
 
 EGL/KHR headers are provided by The Khronos Group under the Apache-2.0 License.

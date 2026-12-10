@@ -1,16 +1,19 @@
 // PocketJS の UI (kzpocket) を jsengine の GPU 版で動かす JS クラス PocketUI
 //
-//   const ui = new PocketUI("hello.pkb", { fonts: ["fonts/NotoSansJP-Regular.otf"] });
+//   const ui = new PocketUI("hello.pkb", { fonts: ["Noto Sans JP", "fonts/NotoEmoji-Regular.ttf"] });
+//   (fonts はフォントの名前かパス。 省くと Canvas2D.loadFont などで登録済みの全フォントを登録順に使う)
 //   update(): ui.setPointer(x, y, down); ui.buttons = PocketUI.BUTTON_DOWN | ...; ui.tick();
 //             let line; while ((line = ui.receive()) !== null) { ... }   // UI から届いた JSON 1 行
 //   render(): ui.draw(x, y, scale);   // 今の gpu の描画先 (行列・切り抜き込み) へ scale 倍で
 //   ui.post(JSON.stringify(state));  // UI へ 1 行
 //
 // 表示は kzpocket の GPU 版 (kzgpu の関数表 gpu2d_host_api() の drawMesh2D) で描く。CPU のラスタは動かさない。
-// 文字は glyphware (吉里吉里Z と同じフォントエンジン。計測・折り返しの規則も kzpocket で共通)
+// 文字は glyphware (吉里吉里Z と同じフォントエンジン。計測・折り返しの規則も kzpocket で共通)。
+// フォントは jsengine のフォント登録 (fonts.cpp) から引き、 Canvas2D とバイト列を共有する
 #include "pocketui.h"
 #include "gpu2d.h"
 #include "jsengine.hpp"
+#include "fonts.h"
 
 #include <kzpocket/PocketView.h>
 #include <kzpocket/PocketGpu.h>
@@ -73,28 +76,33 @@ JSValue js_ctor(JSContext *ctx, JSValueConst new_target, int argc, JSValueConst 
     std::vector<uint8_t> package;
     if (!load_file(pkbPath, package)) return JS_ThrowInternalError(ctx, "PocketUI: cannot open %s", pkbPath.c_str());
 
-    // フォント (フォールバックの順)
-    std::vector<std::shared_ptr<glyphware::Face>> faces;
+    // フォント (フォールバックの順)。 名前かパスで、 フォント登録から引く (パスは読み込んで登録する)
+    std::vector<int> ids;
+    bool given = false;
     if (argc >= 2 && JS_IsObject(argv[1])) {
         JSValue fonts = JS_GetPropertyStr(ctx, argv[1], "fonts");
-        int64_t n = 0;
-        if (JS_IsArray(fonts)) JS_GetLength(ctx, fonts, &n);
-        for (int64_t i = 0; i < n; i++) {
-            JSValue v = JS_GetPropertyInt64(ctx, fonts, i);
-            const char *p = JS_ToCString(ctx, v);
-            JS_FreeValue(ctx, v);
-            if (!p) { JS_FreeValue(ctx, fonts); return JS_EXCEPTION; }
-            std::string fp = p;
-            JS_FreeCString(ctx, p);
-            std::vector<uint8_t> bytes;
-            std::shared_ptr<glyphware::Face> face;
-            if (load_file(fp, bytes)) face = kzpocket::GlyphwareTextSource::OpenFace(std::move(bytes), fp);
-            if (face) faces.push_back(face);
-            else SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "PocketUI: cannot open font %s", fp.c_str());
+        if (JS_IsArray(fonts)) {
+            given = true;
+            int64_t n = 0;
+            JS_GetLength(ctx, fonts, &n);
+            for (int64_t i = 0; i < n; i++) {
+                JSValue v = JS_GetPropertyInt64(ctx, fonts, i);
+                const char *p = JS_ToCString(ctx, v);
+                JS_FreeValue(ctx, v);
+                if (!p) { JS_FreeValue(ctx, fonts); return JS_EXCEPTION; }
+                int id = fonts::find(p);
+                if (id >= 0) ids.push_back(id);
+                else SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "PocketUI: font not found: %s", p);
+                JS_FreeCString(ctx, p);
+            }
         }
         JS_FreeValue(ctx, fonts);
     }
-    if (faces.empty()) return JS_ThrowInternalError(ctx, "PocketUI: no usable font (pass { fonts: [...] })");
+    if (!given) ids = fonts::all();
+    std::vector<std::shared_ptr<glyphware::Face>> faces;
+    for (int id : ids)
+        if (auto face = fonts::openFace(id)) faces.push_back(face);
+    if (faces.empty()) return JS_ThrowInternalError(ctx, "PocketUI: no usable font (load fonts with Canvas2D.loadFont or pass { fonts: [...] })");
 
     kzpocket::SetLogFunc(&pocket_log);
     auto obj = std::make_unique<PocketUIObj>();

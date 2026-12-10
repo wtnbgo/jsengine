@@ -21,9 +21,11 @@ if (typeof PocketUI === "undefined") {
     message = "このビルドには PocketUI がありません (JSENGINE_RENDER=GPU + JSENGINE_USE_POCKET=ON でビルド)";
     console.log(message);
 } else {
-    ui = new PocketUI("hello.pkb", {
-        fonts: [DATA + "fonts/NotoSansJP-Regular.otf", DATA + "fonts/NotoEmoji-Regular.ttf"],
-    });
+    // フォントは jsengine 共通の登録に入れる (Canvas2D の文字と同じものを使う)。
+    // fonts を省くと登録済みの全フォントを登録順 (= フォールバックの順) に使う
+    Canvas2D.loadFont(DATA + "fonts/NotoSansJP-Regular.otf");
+    Canvas2D.loadFont(DATA + "fonts/NotoEmoji-Regular.ttf");
+    ui = new PocketUI("hello.pkb", { fonts: ["Noto Sans JP", "NotoEmoji-Regular"] });
     console.log("PocketUI " + ui.width + "x" + ui.height);
     sendState({ title: "main.js からこんにちは" });
 }

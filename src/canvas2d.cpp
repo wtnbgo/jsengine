@@ -8,6 +8,7 @@
 
 #include "canvas2d.h"
 #include "jsengine.hpp"
+#include "fonts.h"
 #ifdef JSENGINE_RENDER_GPU
 #include "gpu2d.h"
 #include "GpuMesh2D.h"
@@ -63,6 +64,8 @@ static void benchmark_colorspace() {
 
 void canvas2d_init() {
     tvg::Initializer::init(1);
+    // 文字は gw ローダー: シェイピング・アウトラインはフォント登録 (fonts.cpp、 glyphware) から受ける
+    fonts::installTvgBridge();
     SDL_Log("Canvas2D (ThorVG) initialized");
     // benchmark_colorspace(); // 必要時にコメント解除
 }
@@ -1359,63 +1362,70 @@ static JSValue ctx_set_imageSmoothingEnabled(JSContext *ctx, JSValueConst this_v
     return JS_UNDEFINED;
 }
 
-// Canvas2D.loadFont(path) / Canvas2D.loadFont(path, alias)
+// Canvas2D.loadFont(path) / Canvas2D.loadFont(path, alias) -> 引く名前
+// フォント登録 (fonts.cpp) に入れてから、 その名前で ThorVG に開かせる (gw ローダーは名前を
+// 橋渡し経由で登録から引く。 バイト列は PocketUI などと共有)
 static JSValue static_loadFont(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
     const char *path = JS_ToCString(ctx, argv[0]);
     if (!path) return JS_EXCEPTION;
-    const char *alias = nullptr;
-    if (argc > 1) {
-        alias = JS_ToCString(ctx, argv[1]);
-    }
-
-    JsEngine *engine = JsEngine::getInstance();
-    std::string resolved = engine ? engine->resolvePath(path) : path;
+    std::string p = path;
     JS_FreeCString(ctx, path);
-
-    if (alias) {
-        // SDL_LoadFile でフォントデータを読み込み、alias 名で ThorVG に登録
-        size_t dataSize = 0;
-        void *data = SDL_LoadFile(resolved.c_str(), &dataSize);
-        if (!data) {
-            JS_FreeCString(ctx, alias);
-            return JS_ThrowInternalError(ctx, "Failed to load font file: %s", resolved.c_str());
-        }
-        auto result = tvg::Text::load(alias, (const char*)data, (uint32_t)dataSize, "ttf", true);
-        SDL_free(data);
-        if (result != tvg::Result::Success) {
-            const char *a = alias; // save before free
-            JS_FreeCString(ctx, alias);
-            return JS_ThrowInternalError(ctx, "Failed to register font from: %s", resolved.c_str());
-        }
-        SDL_Log("Font loaded: %s as '%s'", resolved.c_str(), alias);
-        JS_FreeCString(ctx, alias);
-    } else {
-        // ファイルパスでロード（ThorVG 内部名で登録）
-        auto result = tvg::Text::load(resolved.c_str());
-        if (result != tvg::Result::Success) {
-            return JS_ThrowInternalError(ctx, "Failed to load font: %s", resolved.c_str());
-        }
-        SDL_Log("Font loaded: %s", resolved.c_str());
+    std::string alias;
+    if (argc > 1 && JS_IsString(argv[1])) {
+        const char *a = JS_ToCString(ctx, argv[1]);
+        if (!a) return JS_EXCEPTION;
+        alias = a;
+        JS_FreeCString(ctx, a);
     }
-    return JS_UNDEFINED;
+    std::string name;
+    if (fonts::load(p, alias, &name) < 0)
+        return JS_ThrowInternalError(ctx, "Failed to load font: %s", p.c_str());
+    if (tvg::Text::load(name.c_str()) != tvg::Result::Success)
+        return JS_ThrowInternalError(ctx, "Failed to register font to ThorVG: %s", p.c_str());
+    return JS_NewString(ctx, name.c_str());
 }
 
-// Canvas2D.fontInfo(name) -> { family, style } | null
-// name はロード時のキー (ファイル名拡張子なし / 明示 alias) でも、フォント
-// 内部の family 名 / "family Style" でも引ける (ThorVG 側 matchFontName)。
+// Canvas2D.fontInfo(name) -> { name, family, style } | null
+// name はロード時の名前 (ファイル名拡張子なし / 明示 alias) でも、 フォント内部の family 名 /
+// "family Style" でも引ける
 static JSValue static_fontInfo(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
     const char *key = JS_ToCString(ctx, argv[0]);
     if (!key) return JS_EXCEPTION;
-    tvg::TextInfo info{};
-    auto result = tvg::Text::info(key, info);
+    fonts::Info fi;
+    bool ok = fonts::info(fonts::find(key), fi);
+    if (!ok) {
+        // 登録の名前で引けないときは ThorVG 側の名前合わせ (family / "family Style") で
+        tvg::TextInfo info{};
+        if (tvg::Text::info(key, info) == tvg::Result::Success) {
+            fi.name = key;
+            fi.family = info.family ? info.family : "";
+            fi.style = info.style ? info.style : "";
+            ok = true;
+        }
+    }
     JS_FreeCString(ctx, key);
-    if (result != tvg::Result::Success) return JS_NULL;
+    if (!ok) return JS_NULL;
     JSValue obj = JS_NewObject(ctx);
-    JS_SetPropertyStr(ctx, obj, "family",
-        info.family ? JS_NewString(ctx, info.family) : JS_NULL);
-    JS_SetPropertyStr(ctx, obj, "style",
-        info.style  ? JS_NewString(ctx, info.style)  : JS_NULL);
+    JS_SetPropertyStr(ctx, obj, "name", JS_NewString(ctx, fi.name.c_str()));
+    JS_SetPropertyStr(ctx, obj, "family", fi.family.empty() ? JS_NULL : JS_NewString(ctx, fi.family.c_str()));
+    JS_SetPropertyStr(ctx, obj, "style", fi.style.empty() ? JS_NULL : JS_NewString(ctx, fi.style.c_str()));
     return obj;
+}
+
+// Canvas2D.listFonts() -> [{ name, family, style }]  (登録順 = フォールバックの順)
+static JSValue static_listFonts(JSContext *ctx, JSValueConst, int, JSValueConst *) {
+    JSValue arr = JS_NewArray(ctx);
+    uint32_t n = 0;
+    for (int id : fonts::all()) {
+        fonts::Info fi;
+        if (!fonts::info(id, fi)) continue;
+        JSValue o = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, o, "name", JS_NewString(ctx, fi.name.c_str()));
+        JS_SetPropertyStr(ctx, o, "family", JS_NewString(ctx, fi.family.c_str()));
+        JS_SetPropertyStr(ctx, o, "style", JS_NewString(ctx, fi.style.c_str()));
+        JS_SetPropertyUint32(ctx, arr, n++, o);
+    }
+    return arr;
 }
 
 // ============================================================
@@ -1547,6 +1557,8 @@ void canvas2d_bind(JSContext *ctx) {
     JS_SetPropertyStr(ctx, ctor, "loadFont", JS_NewCFunction(ctx, static_loadFont, "loadFont", 2));
     // static メソッド: Canvas2D.fontInfo(name) -> { family, style } | null
     JS_SetPropertyStr(ctx, ctor, "fontInfo", JS_NewCFunction(ctx, static_fontInfo, "fontInfo", 1));
+    // static メソッド: Canvas2D.listFonts() -> [{ name, family, style }]
+    JS_SetPropertyStr(ctx, ctor, "listFonts", JS_NewCFunction(ctx, static_listFonts, "listFonts", 0));
 
     JSValue global = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx, global, "Canvas2D", ctor);
