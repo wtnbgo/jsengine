@@ -48,7 +48,7 @@ set(JSENGINE_POCKET_SDK_DIR "" CACHE PATH "PocketJS C SDK directory (JSENGINE_US
 set(KZPOCKET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kzpocket" CACHE PATH "kzpocket source directory (fetched from GitHub if missing)")
 set(JSENGINE_KZPOCKET_TAG "main" CACHE STRING "kzpocket git revision when fetched")
 set(GLYPHWARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../glyphware" CACHE PATH "glyphware source directory (fetched from GitHub if missing)")
-set(JSENGINE_GLYPHWARE_TAG "main" CACHE STRING "glyphware git revision when fetched")
+set(JSENGINE_GLYPHWARE_TAG "master" CACHE STRING "glyphware git revision when fetched")
 option(JSENGINE_USE_MOVIE_PLAYER "Enable WebM video playback via movie-player module" ON)
 
 # ----------------------------------------------------
