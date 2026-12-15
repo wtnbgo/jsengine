@@ -67,7 +67,7 @@ export default defineHostConfig({
     output: "<name>",               // 出力名 (小文字・数字・ハイフン)。 dist/<name>.pkb になる
     framework: "solid",
     viewport: { fixed: { logical: [640, 360], presentation: "native" } },
-    features: ["text.glyphs.baked", "input.buttons", "input.cursor"],
+    features: ["text.glyphs.baked", "input.buttons", "input.pointer", "input.scroll"],
   },
 });
 ```
@@ -250,8 +250,26 @@ UI 側では同じものを `BTN` (`@pocketjs/framework/input`) で受ける。
 - フォーカスしているノードが消えると、 次の兄弟 → 前の兄弟 → 祖先の順に自動で移る
 - コードから: `focusNode(node)` / `getFocused()` (`@pocketjs/framework/input`)、 `node` は `ref` で取る
 
-ポインタ: `setPointer` のボタン押下はタッチと同じ経路に入るので、 クリックで `onPress` が呼ばれる (pocket_hello で確認)。
-ホストに `input.pointer` が無いので `hover:` や `pointer()` による「乗っているだけ」の判定は使えない。
+### マウス (ポインタ)
+
+jsengine は `ui.setPointer(x, y, down)` でマウスの位置と左ボタンを、 `ui.scroll(dx, dy)` でホイールを渡す
+(`PocketApp` が済ませる)。 UI 側は `pocket.host.config.ts` の `features` に **`"input.pointer"`** (ホイールを受けるなら
+**`"input.scroll"`** も) を入れる (ホスト契約には両方ある)。
+
+- 左ボタンの押下はタッチと同じ扱い。 **`focusable` な View** の `onPress` がクリック (タップ) で呼ばれる。
+  押した点の「当たり」はレイアウトの箱で決まり、 そこから **いちばん近い focusable な祖先** が押される
+- **`focusable` でない View の `onPress` はクリックでは呼ばれない** (十字キーの移動に入れたくない見出しなど)。
+  その場合は `createGesture({ region: { node: () => node }, onTap })` (`@pocketjs/framework/gesture`) で受ける
+  (ショーケースのタブ見出し)
+- ホバー (押さずに乗っている) はフォーカスとは別。 位置は `pointer()`、 その下のものは `hitNode(x, y)` /
+  `hitFocusable(x, y)` (`@pocketjs/framework/input`)。 マウスを動かしたらフォーカスを移したいときは `onFrame` で
+  位置が変わったときだけ `focusNode(hitFocusable(p.x, p.y))` する (デモメニュー・ショーケースがそうしている。
+  `onFrame` は部品の中か `mount` の後で登録する。 `mount` より前だと消される)
+- ホイールは `onScroll((e) => { ...; return true; })` で受ける (`e.dy` が正で下へ、 `true` で使い切る)
+- **`Modal` は閉じている間も画面いっぱいの外枠が残り、 クリックの当たりを全部取ってしまう** (本家の不具合)。
+  `<Show when={開いている}>` で囲んで、 開いている間だけ置く
+- 画面いっぱいの `absolute inset-0` の View (背景や重ね用) も、 その上の何も無いところのクリックを取る。
+  色を塗っていない重ね用の箱は置かない
 
 ボタンを直接受ける:
 

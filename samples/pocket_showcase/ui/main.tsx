@@ -16,9 +16,11 @@ import { createSignal, createEffect, For, Show, Switch, Match } from "solid-js";
 import { mount } from "@pocketjs/framework/solid";
 import { Text, View, FocusGrid, ActionHandler, Modal, type NodeMirror } from "@pocketjs/framework/solid/components";
 import { connectOverlay } from "@pocketjs/framework/overlay-host";
-import { BTN, focusNode, getFocused } from "@pocketjs/framework/input";
+import { BTN, focusNode, getFocused, pointer, hitFocusable } from "@pocketjs/framework/input";
+import { onFrame } from "@pocketjs/framework/lifecycle";
 import { animate } from "@pocketjs/framework/animation";
 import { after } from "@pocketjs/framework/clock";
+import { createGesture } from "@pocketjs/framework/gesture";
 
 type HostState = { host?: string; backend?: string };
 type Command =
@@ -361,6 +363,19 @@ function App() {
     if (underline) animate(underline, "translateX", i * 120, { dur: 260, easing: "out-back" });
   });
   after(0, () => { const f = firstOfTab[0]; if (f) focusNode(f); });
+  // タブの見出しはフォーカスを持たない (十字キーの移動に入れない) ので、 タップ・クリックはジェスチャーで受ける
+  // (後から作ったジェスチャーが「フォーカスできるものをタップで押す」既定の処理より優先される)
+  TABS.forEach((_, i) => createGesture({ region: { node: () => tabNodes[i] }, onTap: () => switchTab(i) }));
+  // マウスを動かしたら、 その下のフォーカスできるものにフォーカスを移す (ホバー = フォーカス。 キー操作とは
+  // 動いたときだけ取り合う)
+  let lastPx = NaN, lastPy = NaN;
+  onFrame(() => {
+    const p = pointer();
+    if (!p || (p.x === lastPx && p.y === lastPy)) return;
+    lastPx = p.x; lastPy = p.y;
+    const f = hitFocusable(p.x, p.y);
+    if (f && f !== getFocused()) focusNode(f);
+  });
 
   return (
     <View class="w-full h-full flex-col bg-[#0b1020] px-4 py-3 gap-2">
@@ -400,7 +415,9 @@ function App() {
       <ActionHandler button={BTN.LTRIGGER} onPress={() => switchTab(tab() - 1)} />
       <ActionHandler button={BTN.RTRIGGER} onPress={() => switchTab(tab() + 1)} />
 
-      {/* ダイアログ */}
+      {/* ダイアログ。 閉じている間は外す: PocketJS の Modal は閉じていても画面いっぱいの外枠が残り、
+          タッチ・クリックの当たり判定 (レイアウトの箱で取る) を全部取ってしまうため */}
+      <Show when={dialog() !== null}>
       <Modal open={() => dialog() !== null} panelClass="flex-col items-center gap-2 w-[340] p-4 rounded-xl bg-[#111827] border border-[#334155]">
         <Text class="text-xl text-white">{dialog()?.icon ?? ""}</Text>
         <Text class="text-lg text-white font-bold">{dialog()?.title ?? ""}</Text>
@@ -413,6 +430,7 @@ function App() {
         </View>
         <ActionHandler button={BTN.CROSS} allowWhenBlocked active={() => dialog() !== null} onPress={() => closeDialog(false)} />
       </Modal>
+      </Show>
     </View>
   );
 }

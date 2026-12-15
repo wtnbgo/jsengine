@@ -198,6 +198,18 @@ JSValue js_setPointer(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
     return JS_UNDEFINED;
 }
 
+// ui.scroll(dx, dy): ホイールのスクロール量 (論理 px、 y が正で内容の終わり側へ = WheelEvent.deltaY と同じ向き)。
+// 次の tick までの分を足し込む。 ポインタ (setPointer) の無いフレームでは捨てられる
+JSValue js_scroll(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    PocketUIObj *o = get_obj(ctx, this_val);
+    if (!o) return JS_EXCEPTION;
+    double dx = 0, dy = 0;
+    if (argc >= 1) JS_ToFloat64(ctx, &dx, argv[0]);
+    if (argc >= 2) JS_ToFloat64(ctx, &dy, argv[1]);
+    o->view->AddScroll((float)dx, (float)dy);
+    return JS_UNDEFINED;
+}
+
 JSValue js_get_buttons(JSContext *ctx, JSValueConst this_val, int, JSValueConst *) {
     PocketUIObj *o = get_obj(ctx, this_val);
     if (!o) return JS_EXCEPTION;
@@ -383,6 +395,7 @@ void pocketui_bind(JSContext *ctx) {
 
     JSValue proto = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, proto, "setPointer", JS_NewCFunction(ctx, js_setPointer, "setPointer", 3));
+    JS_SetPropertyStr(ctx, proto, "scroll", JS_NewCFunction(ctx, js_scroll, "scroll", 2));
     JS_SetPropertyStr(ctx, proto, "post", JS_NewCFunction(ctx, js_post, "post", 1));
     JS_SetPropertyStr(ctx, proto, "receive", JS_NewCFunction(ctx, js_receive, "receive", 0));
     JS_SetPropertyStr(ctx, proto, "tick", JS_NewCFunction(ctx, js_tick, "tick", 0));

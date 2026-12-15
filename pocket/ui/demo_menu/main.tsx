@@ -2,6 +2,7 @@
 //
 // main.js から受けるもの ({"type":"state","value":...}):
 //   { open, title, subtitle, items: [{ id, key, label, desc }], current, serial }
+// マウス: カードの上でフォーカス、 クリックで決定、 パネルの外をクリックで閉じる
 // main.js へ送るもの:
 //   { type: "select", id }   デモを選んだ
 //   { type: "close" }        閉じる (× / Esc)
@@ -9,9 +10,10 @@ import { createSignal, For, Show, createEffect } from "solid-js";
 import { mount } from "@pocketjs/framework/solid";
 import { Text, View, FocusGrid, ActionHandler, type NodeMirror } from "@pocketjs/framework/solid/components";
 import { connectOverlay } from "@pocketjs/framework/overlay-host";
-import { BTN, focusNode, getFocused } from "@pocketjs/framework/input";
+import { BTN, focusNode, getFocused, pointer, hitFocusable } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/lifecycle";
 import { animate } from "@pocketjs/framework/animation";
+import { createGesture } from "@pocketjs/framework/gesture";
 
 type Item = { id: number; key: string; label: string; desc: string };
 type State = { open: boolean; title: string; subtitle: string; items: Item[]; current: number | null; serial: number };
@@ -22,6 +24,7 @@ function App() {
   const [focusedId, setFocusedId] = createSignal<number | null>(null);
   const cards = new Map<number, NodeMirror>();
   let panel: NodeMirror | undefined;
+  let scrim: NodeMirror | undefined;
   let lastSerial = -1;
 
   const overlay = connectOverlay<State, Command>((s) => setState(s));
@@ -49,12 +52,26 @@ function App() {
     if (id !== focusedId()) setFocusedId(id);
   });
 
+  // マウスを動かしたら、 その下のフォーカスできるものにフォーカスを移す (ホバー = フォーカス。 キー操作とは
+  // 動いたときだけ取り合う)
+  let lastPx = NaN, lastPy = NaN;
+  onFrame(() => {
+    const p = pointer();
+    if (!p || (p.x === lastPx && p.y === lastPy)) return;
+    lastPx = p.x; lastPy = p.y;
+    const f = hitFocusable(p.x, p.y);
+    if (f && f !== getFocused()) focusNode(f);
+  });
+
+  // パネルの外 (暗い背景) をクリック・タップしたら閉じる
+  createGesture({ region: { node: () => scrim }, onTap: () => { if (state().open) overlay.send({ type: "close" }); } });
+
   const focusedItem = () => state().items.find((it) => it.id === focusedId());
 
   return (
     <View class="w-full h-full">
       <Show when={state().open}>
-        <View class="absolute inset-0 bg-[#05070dcc]" />
+        <View ref={(n: NodeMirror) => (scrim = n)} class="absolute inset-0 bg-[#05070dcc]" />
         <View ref={(n: NodeMirror) => (panel = n)} class="absolute left-[24] right-[24] top-[16] bottom-[16] flex-col rounded-[16] bg-[#111827f0] border border-[#334155] px-4 py-3 gap-2">
           <View class="flex-row items-end justify-between">
             <View class="flex-col">

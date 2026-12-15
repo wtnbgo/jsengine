@@ -20,7 +20,8 @@
 //   キーボード: 矢印・WASD = 十字、 Enter・Space = ○、 Esc・Backspace = ×、 Q・PageUp = L、 E・PageDown = R、
 //               Z = □、 X = △、 F1 = START、 F2 = SELECT
 //   ゲームパッド: 十字・左スティック、 A = ○、 B = ×、 X = □、 Y = △、 LB = L、 RB = R、 Start、 Back
-//   マウス: 左ボタン (UI の論理座標に直して渡す)
+//   マウス: 位置と左ボタン (UI の論理座標に直して渡す)、 ホイール (ui.scroll)。 UI 側は pocket.host.config.ts の
+//           features に "input.pointer" (ホイールは "input.scroll" も) を入れておくこと
 
 (function () {
     "use strict";
@@ -37,7 +38,7 @@
 
     // 全 PocketApp で共有する入力の状態 (リスナーは 1 回だけ登録)
     const keys = new Set();
-    const mouse = { x: 0, y: 0, down: false };
+    const mouse = { x: 0, y: 0, down: false, dx: 0, dy: 0 };
     let listening = false;
     function listen() {
         if (listening) return;
@@ -47,6 +48,7 @@
         addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
         addEventListener("mousedown", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (e.button === 0) mouse.down = true; });
         addEventListener("mouseup", (e) => { if (e.button === 0) mouse.down = false; });
+        addEventListener("wheel", (e) => { mouse.dx += e.deltaX || 0; mouse.dy += e.deltaY || 0; });
     }
 
     function padMask() {
@@ -117,10 +119,12 @@
                 for (const k of this.extraButtons) mask |= PocketUI[k];
                 this.ui.buttons = mask;
                 this.ui.setPointer((mouse.x - L.x) / L.scale, (mouse.y - L.y) / L.scale, mouse.down);
+                if (this.ui.scroll && (mouse.dx || mouse.dy)) this.ui.scroll(mouse.dx / L.scale, mouse.dy / L.scale);
             } else {
                 this.ui.buttons = 0;
                 this.ui.setPointer(-1, -1, false);
             }
+            mouse.dx = mouse.dy = 0;
             this.ui.tick();
             let line;
             while ((line = this.ui.receive()) !== null) {

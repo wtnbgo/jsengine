@@ -10,6 +10,6 @@ export default defineHostConfig({
     output: "showcase",
     framework: "solid",
     viewport: { fixed: { logical: [640, 360], presentation: "native" } },
-    features: ["text.glyphs.baked", "input.buttons", "input.cursor"],
+    features: ["text.glyphs.baked", "input.buttons", "input.pointer", "input.scroll"],
   },
 });

@@ -13,5 +13,5 @@
   "panel": {
     "primary": [640, 360]
   },
-  "capabilities": ["input.buttons", "input.cursor", "text.glyphs.baked", "text.layout.native"]
+  "capabilities": ["input.buttons", "input.cursor", "input.pointer", "input.scroll", "text.glyphs.baked", "text.layout.native"]
 }

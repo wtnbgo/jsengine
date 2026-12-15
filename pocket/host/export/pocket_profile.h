@@ -33,20 +33,20 @@ static const pocket_profile_display pocket_profile_facts_data_display = {sizeof(
 static const uint32_t pocket_profile_facts_data_cadences[] = {60u};
 /* struct_size, id, id_length, tick_hz (highest cadence), input_classes, display, auxiliary, dynamic_viewport,
  * cadences, cadence_count, capabilities, capabilities_length, presentations, presentations_length, animation, animation_length */
-static const pocket_profile_facts pocket_profile_facts_data = {sizeof(pocket_profile_facts), (const uint8_t *)"\x6a\x73\x65\x6e\x67\x69\x6e\x65", 8u, 60u, 1u, &pocket_profile_facts_data_display, NULL, NULL,
-    pocket_profile_facts_data_cadences, 1u, (const uint8_t *)"input.buttons\0" "input.cursor\0" "text.glyphs.baked\0" "text.layout.native\0", 64u, (const uint8_t *)"native\0", 7u, (const uint8_t *)"composited", 10u};
+static const pocket_profile_facts pocket_profile_facts_data = {sizeof(pocket_profile_facts), (const uint8_t *)"\x6a\x73\x65\x6e\x67\x69\x6e\x65", 8u, 60u, 9u, &pocket_profile_facts_data_display, NULL, NULL,
+    pocket_profile_facts_data_cadences, 1u, (const uint8_t *)"input.buttons\0" "input.cursor\0" "input.pointer\0" "input.scroll\0" "text.glyphs.baked\0" "text.layout.native\0", 91u, (const uint8_t *)"native\0", 7u, (const uint8_t *)"composited", 10u};
 static const char pocket_profile_id_data[] = "\x6a\x73\x65\x6e\x67\x69\x6e\x65";
 static const char pocket_profile_platform_data[] = "\x6a\x73\x65\x6e\x67\x69\x6e\x65";
 static const char pocket_profile_form_data[] = "\x65\x6d\x62\x65\x64\x64\x65\x64";
 static const char pocket_profile_animation_data[] = "composited";
 static const char *const pocket_profile_presentation_names[] = {"native"};
-static const char *const pocket_profile_capability_names[] = {"input.buttons", "input.cursor", "text.glyphs.baked", "text.layout.native"};
+static const char *const pocket_profile_capability_names[] = {"input.buttons", "input.cursor", "input.pointer", "input.scroll", "text.glyphs.baked", "text.layout.native"};
 static const pocket_compiled_profile pocket_profile = {
-    sizeof(pocket_compiled_profile), &pocket_profile_facts_data, {114,122,29,40,178,225,1,50,217,191,140,79,86,120,32,145,235,141,66,229,183,227,244,14,214,172,1,77,140,128,126,237},
+    sizeof(pocket_compiled_profile), &pocket_profile_facts_data, {19,14,1,96,14,79,37,124,220,64,235,34,29,141,64,172,18,54,34,170,112,81,208,116,204,183,141,71,112,13,179,64},
     12u, 60u, pocket_profile_id_data,
     pocket_profile_platform_data, pocket_profile_form_data, pocket_profile_animation_data,
     pocket_profile_facts_data_cadences, 1u,
     pocket_profile_presentation_names, 1u,
-    pocket_profile_capability_names, 4u
+    pocket_profile_capability_names, 6u
 };
 #endif

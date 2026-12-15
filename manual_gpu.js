@@ -602,7 +602,10 @@ ui.width; ui.height;                   // UI の論理サイズ (ホスト契約
 ui.buttons = PocketUI.BUTTON_DOWN | PocketUI.BUTTON_CIRCLE;   // 押されているボタン (ビットの和)
 //   BUTTON_UP / DOWN / LEFT / RIGHT / CIRCLE (決定) / CROSS (取消) / START / SELECT
 //   BUTTON_TRIANGLE / SQUARE / L / R (UI 側では BTN.TRIANGLE / SQUARE / LTRIGGER / RTRIGGER)
-ui.setPointer(x, y, down);             // UI の論理座標でのポインタ
+ui.setPointer(x, y, down);             // UI の論理座標でのマウス (押していなくても毎フレーム渡す。 down = 左ボタン)
+ui.scroll(dx, dy);                     // ホイールの量 (UI の論理 px、 dy が正で下へ = WheelEvent.deltaY と同じ向き。 次の tick まで足し込む)
+//   UI 側は pocket.host.config.ts の features に "input.pointer" (ホイールは "input.scroll" も) が要る。
+//   押下はタッチと同じ扱いで、 focusable な View の onPress がクリックで呼ばれる。 PocketApp はこの 2 つを済ませる
 ui.tick();                             // 1 フレーム進める
 var line = ui.receive();               // UI から届いた JSON 1 行 (無ければ null)。 while で全部読む
 ui.post(JSON.stringify({ type: "state", value: {...} }));  // UI へ 1 行 (UI 側 connectOverlay の形)
