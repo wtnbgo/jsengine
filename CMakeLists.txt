@@ -337,7 +337,7 @@ endif()
 
 # PocketJS の UI。 GLES 版は kzgpu の関数表を GLES で実装した gles_mesh2d で描く
 if(JSENGINE_USE_POCKET)
-	list(APPEND SOURCES src/pocketui.cpp)
+	list(APPEND SOURCES src/pocketui.cpp src/pocketui_profile_sd.cpp src/pocketui_profile_hd.cpp)
 	if(NOT JSENGINE_RENDER STREQUAL "GPU")
 		list(APPEND SOURCES src/gles_mesh2d.cpp)
 	endif()
@@ -474,7 +474,6 @@ endif()
 
 if(JSENGINE_USE_POCKET)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE JSENGINE_USE_POCKET)
-	target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pocket/host/export)
 	target_link_libraries(${PROJECT_NAME} PRIVATE kzpocket_glyphware)
 endif()
 

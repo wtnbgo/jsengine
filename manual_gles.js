@@ -645,7 +645,8 @@ var ui = new PocketUI("hello.pkb", { fonts: ["Noto Sans JP", "fonts/x.ttf", ...]
 // fonts を省くと Canvas2D.loadFont で登録済みの全フォントを登録順に使う
 // オプション draw (既定 true): ui.draw で直接描く。 texture (既定 false): CPU のラスタも動かし ui.data / ui.texture を出す
 //   new PocketUI("hello.pkb", { texture: true, draw: false });   // テクスチャだけ (pixi.js などに貼る用)
-ui.width; ui.height;                   // UI の論理サイズ (ホスト契約 pocket/host/pocket.host.json: 640x360)
+ui.width; ui.height;                   // UI の論理サイズ。 ホスト契約は 640x360 (pocket/host) と 1280x720 (pocket/host_hd) の 2 つで、
+                                       // .pkb が作られた方を自動で選ぶ (pocket.host.config.ts の host で決まる)
 // update(dt) の中で:
 ui.buttons = PocketUI.BUTTON_DOWN | PocketUI.BUTTON_CIRCLE;   // 押されているボタン (ビットの和)
 //   BUTTON_UP / DOWN / LEFT / RIGHT / CIRCLE (決定) / CROSS (取消) / START / SELECT
@@ -681,6 +682,8 @@ ui.close();                            // すぐ手放す (しなくても GC �
 //   PocketMenu.init({ title, items: [{ id, key, label, desc }], current: () => id, onSelect: (id) => ... });
 //   update の最後に PocketMenu.update()、 render の最後に PocketMenu.render()。 Tab で開閉 (isOpen() の間は自前のキー処理を止める)
 // 凝った例: samples/pocket_showcase (タブ・円弧ゲージ・スライダー・スイッチ・ダイアログ・トースト)
+//          samples/pocket_adv (1280x720 の ADV 画面一式: タイトル・本文ウィンドウ・選択肢・履歴・セーブ/ロード・設定・確認ダイアログ。
+//          UI は transparent で、 下に main.js が場面を描く)
 // UI の作り方 (TSX/Solid、 .pkb のビルド) は docs/pocketjs_guide.md
 
 // ************************************************************
@@ -1098,6 +1101,7 @@ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
 //   例: PocketMenu.open(); PocketMenu.app.extraButtons.add("BUTTON_DOWN")  // メニューを開いて ↓ を押したことに
 //       PocketMenu.select(14)   // メニューで選んだのと同じ (デモの切り替え)
 //   samples/pocket_showcase は globalThis.__showcase (app / log)
+//   samples/pocket_adv は globalThis.__adv (app / game / settings / slots / log / screen)
 
 // ************************************************************
 // GLES 版と GPU 版の違い

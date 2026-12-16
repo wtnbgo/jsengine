@@ -28,7 +28,10 @@
 #include <kzpocket/PocketView.h>
 #include <kzpocket/PocketGpu.h>
 #include <kzpocket/GlyphwareTextSource.h>
-#include "pocket_profile.h"
+
+// ホスト契約 (pocketui_profile_*.cpp)。 .pkb はどれか 1 つに合わせて作られるので、 順に試して合うものを使う
+kzpocket::Profile pocketui_profile_sd();   // pocket/host     640x360
+kzpocket::Profile pocketui_profile_hd();   // pocket/host_hd  1280x720
 
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -169,12 +172,18 @@ JSValue js_ctor(JSContext *ctx, JSValueConst new_target, int argc, JSValueConst 
             raw->addDirty(x, y, w, h);
         };
     }
-    try {
-        obj->view = std::make_unique<kzpocket::PocketView>(KZPOCKET_PROFILE(pocket_profile), obj->text.get(),
-            std::move(package), flush, api);
-    } catch (const std::exception &e) {
-        return JS_ThrowInternalError(ctx, "%s", e.what());
+    // UI の大きさはホスト契約で決まる。 .pkb が作られた契約 (pocket.host.config.ts の host) を順に試す
+    std::string err;
+    for (kzpocket::Profile (*profile)() : { pocketui_profile_sd, pocketui_profile_hd }) {
+        try {
+            obj->view = std::make_unique<kzpocket::PocketView>(profile(), obj->text.get(), package, flush, api);
+            break;
+        } catch (const std::exception &e) {
+            if (!err.empty()) err += " / ";
+            err += e.what();
+        }
     }
+    if (!obj->view) return JS_ThrowInternalError(ctx, "PocketUI: %s", err.c_str());
 
     if (wantTransparent && obj->view->Gpu()) obj->view->Gpu()->SetTransparent(true);
 

@@ -174,7 +174,7 @@ const ui = new PocketUI("pocket/showcase.pkb", { fonts: ["Noto Sans JP"] });
 
 - How to build screens: **[`docs/pocketjs_guide.md`](docs/pocketjs_guide.md)**.
 - Samples: `samples/pocket_hello/` (minimal), `samples/pocket_showcase/` (a richer UI: tabs, arc gauges, sliders,
-  switches, dialogs, toasts, animation), plus the demo menu. `data/utils/pocket_app.js` wraps the input / message boilerplate.
+  switches, dialogs, toasts, animation), `samples/pocket_adv/` (a full set of visual-novel screens at 1280x720), plus the demo menu. `data/utils/pocket_app.js` wraps the input / message boilerplate.
 - Rebuild a UI package: `tools/build_pocket_ui.ps1 -PocketJs <pocketjs checkout> -Ui <ui dir> -Out <file.pkb>`
   (Linux / macOS: `tools/build_pocket_ui.sh <pocketjs checkout> [ui dir] [out.pkb]`).
 - GLES build: `ui.draw` renders through a small GLES implementation of the kzgpu mesh table and restores GL state,
@@ -199,6 +199,11 @@ Launched with `-data samples/<name>`:
 - **`samples/pocket_hello/`** (both) — minimal PocketJS UI; `T` switches direct drawing / CPU texture (GLES).
 - **`samples/pocket_showcase/`** (both) — a richer PocketJS UI (four tabs: home, status gauges, settings with
   sliders / switches, a picture book with dialogs). The same `.pkb` is Demo 14 (GLES) / Demo 9 (GPU).
+- **`samples/pocket_adv/`** (both) — the screens of a visual-novel game in PocketJS at 1280x720: title, message window
+  with typewriter text / auto / skip and a quick menu, choices, backlog, save / load (18 slots, overwrite and load
+  confirmations), settings (text / sound / system pages with a live preview), confirmation dialogs and toasts. The UI
+  only shows and reports; `main.js` plays a small script, draws the scene under the transparent UI and keeps slots and
+  settings in `localStorage`.
 
 ## Build details
 
@@ -260,7 +265,8 @@ does not match `VERSION`.
 - `src/pocketui.*` — `PocketUI`. `src/gles_mesh2d.*` (GLES) — kzgpu 2D mesh table on OpenGL ES.
 - `src/webaudio.*`, `src/audio/` — Web Audio. `src/video.*` — `MoviePlayer`. `src/webgamepad.*` — Gamepad API.
 - `src/repl.*` — REPL. `src/sysinit.js` — built-in browser shim. `src/rpgmv_main.js` — RPG Maker MV bootstrap.
-- `pocket/host/` — PocketJS host contract (`pocket.host.json`, generated `export/pocket_profile.h`).
+- `pocket/host/` / `pocket/host_hd/` — PocketJS host contracts, 640x360 and 1280x720 (`pocket.host.json`, generated
+  `export/pocket_profile.h`). `PocketUI` tries them in order and uses the one the `.pkb` was built for.
   `pocket/ui/demo_menu/` — source of the demo menu (`data/pocket/demo_menu.pkb`); the showcase UI
   (`data/pocket/showcase.pkb`) is built from `samples/pocket_showcase/ui/`.
 - `data/utils/pocket_app.js` / `pocket_menu.js` — `PocketApp` (input / message boilerplate) and `PocketMenu` (the demo menu).

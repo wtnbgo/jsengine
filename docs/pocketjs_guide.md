@@ -51,8 +51,10 @@ junction を `node_modules` に作る)。 solid-js の版は `<pocketjs>` の pa
 }
 ```
 
-`ui/pocket.host.config.ts` はアプリの宣言。 `host` は jsengine のホスト契約 (`pocket/host/pocket.host.json`:
-id `jsengine`、 640x360、 60Hz、 入力はボタンとカーソル) を相対パスで指す。
+`ui/pocket.host.config.ts` はアプリの宣言。 `host` は jsengine のホスト契約を相対パスで指す。 契約は 2 つ:
+`pocket/host/pocket.host.json` (id `jsengine`、 640x360) と `pocket/host_hd/pocket.host.json` (id `jsengine-hd`、
+1280x720)。 どちらも 60Hz、 入力はボタン・カーソル・ポインタ・ホイール。 `PocketUI` は .pkb を順に両方の契約で
+起こしてみて、 合う方を使う (JS 側で選ぶものは無い。 640x360 は 2 倍、 1280x720 は等倍で画面いっぱいになる)。
 
 ```ts
 import { defineHostConfig } from "@pocketjs/framework/host-config";
@@ -72,7 +74,8 @@ export default defineHostConfig({
 });
 ```
 
-- `viewport` はホスト契約にある大きさでないと通らない (今は 640x360 だけ)。
+- `viewport` はホスト契約にある大きさでないと通らない (`pocket/host` なら 640x360、 `pocket/host_hd` なら 1280x720)。
+  1280x720 で作る例は `samples/pocket_adv/ui/pocket.host.config.ts`
 - `features` は使う機能の宣言。 コンパイル時に固定され、 `hasFeature("…")` (`@pocketjs/framework/platform`) が定数になる。
   jsengine のホストに無い機能 (`input.pointer`、 `input.touch`、 `input.scroll` など) は使えない。
 - アニメーションの keyframes を使うときは `app.theme` も書く (7 章)。
@@ -416,7 +419,11 @@ function App() {
   中で `onButtonPress` を使うなら `allowWhenBlocked`。 既成の見た目なら `ClassicSheet`
 - **パネル** (サイドメニューなど): `FocusScope active={opened}` で囲むと中だけでフォーカスが回る
 - **重い画面**: `Lazy when={...}` で必要になるまで作らない
-- 画面の中身は 640x360 固定で書く (`useViewport()` で大きさは取れるが、 jsengine では変わらない)
+- 画面の中身は契約の大きさ (640x360 か 1280x720) 固定で書く (`useViewport()` で大きさは取れるが、 jsengine では変わらない)
+- **画面スタック一式の例**: `samples/pocket_adv/ui/` (ADV の画面一式)。 `state.ts` に画面スタック (push / replace / back)・
+  ホストとの取り決め・フォーカス中の項目の説明 (ヘルプ帯)・確認ダイアログをまとめ、 画面ごとにファイルを分けている。
+  物語の進行・セーブの中身・設定の保存はホスト (main.js) が持ち、 UI は表示と操作の通知だけ。 本編の画面は地を塗らず
+  (`transparent: true`)、 main.js が描いた場面の上に重ねる
 
 ## 11. ビルドと確認
 
@@ -452,9 +459,22 @@ captureScreen("shot.png")             // 画面を保存して見る
 ## 12. よくある落とし穴
 
 - **`ui/` に `tsconfig.json` を置かない** (junction 先の PocketJS 本体の型検査が通らなくなる)
+- **不透明度 0 のノードにはフォーカスできない** (focusNode が効かない)。 画面をフェードインさせるなら `opacity: 0.01`
+  から始めるか、 フェードが済んでからフォーカスする (`Modal` も開くときにフェードするので、 中のボタンへのフォーカスは
+  `after(0.2, ...)` で)
+- **部品 (コンポーネント) の `ref` に三項演算子を渡さない**: `ref={i === 0 ? first : undefined}` は呼ばれない。
+  `ref={(n) => { if (i === 0) first(n); }}` と関数で渡す
+- 画面いっぱいの `createGesture` (タップで本文送りなど) は、 既定の「タップでフォーカスできるものを押す」より先に
+  タップを取る。 その中で `hitFocusable(c.x, c.y)` を見て、 あれば `pressNode` で押す (samples/pocket_adv/ui/game.tsx)
+- `onScroll` は部品が消えても外れない。 `onCleanup(onScroll(...))` で外す (`onFrame` は自動で外れる)
+- 画面を切り替えた ○ / × を、 新しく出た画面の `ActionHandler` がもう一度受けることがある。 入った直後の数フレームは
+  `active` を偽にしておく (game.tsx の `ready`)
 - `pocket/host/pocket.host.json` (ホスト契約) を変えたら `pocket_profile.h` を作り直してコミットする:
   `bun <pocketjs>/tools/pocket.ts host export --target pocket/host/pocket.host.json --out pocket/host/export`。
-  640x360 以外の大きさや機能を足すのはここ (viewport を変えるとアプリ側の `viewport` も合わせる)
+  大きさや機能を足すのはここ (viewport を変えるとアプリ側の `viewport` も合わせる)。 1280x720 の契約
+  (`pocket/host_hd`) も同じ手順で `--target pocket/host_hd/pocket.host.json --out pocket/host_hd/export`。
+  契約を増やすときは `src/pocketui_profile_<名前>.cpp` を足して `src/pocketui.cpp` の試す順に入れる
+  (`pocket_profile.h` は中身が全部 static で名前も同じなので、 契約ごとに別の翻訳単位に入れる)
 - 新しいサンプルを足すときは `.gitignore` の許可も足す (`samples/*` と `package.json` が既定で無視されているので、
   `!samples/<name>` と `!samples/<name>/ui/package.json`)。 `ui/dist/` と `ui/node_modules/` はコミットしない
 - class は **完全なリテラル** で書く。 1 語でも未対応の語が混ざると全体がただの文字列になり、 スタイルが付かない
