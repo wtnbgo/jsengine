@@ -43,23 +43,13 @@ python -m http.server 8000
 - [ ] Slider ドラッグ反応 (押し始め / ドラッグ中 / 離す)
 - [ ] ScrollBox ホイール反応
 
-## 既知の問題 / 追究ポイント (jsengine 側)
+## 以前あった問題 (解決済み。 jsengine 側)
 
-1. **クリック反応問題 (最大課題)**
-   - pixi.js v7 はマウスイベントを `pointerdown` / `pointermove` / `pointerup` で受ける
-   - jsengine 側は `browser_shim.js` で SDL3 のマウスイベント → DOM Event 風オブジェクト変換
-   - **要確認**: pointer 系イベントが pixi の interaction system に正しく届いているか
-   - stage.interactive = true / stage.hitArea = pixiUiApp.screen の設定は init で実施済み
-
-2. **Debug 版の白帯** (Canvas2D 修正後に再確認すべき項目)
-   - 以前は Canvas2D テキスト描画パス由来の白帯があった疑い
-   - commit `fe5ddf4` (Canvas2D テキスト強化) で解消されている可能性が高い
-   - Debug ビルドで Demo 10 を起動して、Button や Slider 周辺に白い縞・帯が出ないか確認
-
-3. **Tweedle 即時遷移**
-   - `pixi-ui-deps-shim.js` の Tween は値を即座にゴールへセットする実装
-   - Button のフェードや Slider ハンドルの慣性などのアニメーションは付かない
-   - ウィジェットの基本機能 (押下イベント・値変更) には影響なし
+- **クリックに反応しない**: pointer 系のイベントは本体 (`src/jsengine.cpp`) が直接発火し、 pixi が要る補い (`event.target` など) は
+  内蔵の `src/sysinit.js` がする
+- **文字の位置がずれる・左上に点が出る**: `getImageData()` の型と、 テクスチャへ渡すバッファの寿命の問題だった
+- **アニメーションが付かない**: `data/lib/pixi-ui-deps-shim.js` の Tween は時間で補間する。 毎フレーム
+  `tweedle_js.Group.shared.update()` を呼ぶこと
 
 ## 切り分け手順
 

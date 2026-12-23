@@ -32,6 +32,12 @@ for Windows only. The Android presets exist but are not validated yet.
 | ![PocketJS showcase: home](docs/images/pocketjs_showcase.png) | ![PocketJS showcase: status gauges](docs/images/pocketjs_status.png) |
 | ![PocketJS showcase: settings](docs/images/pocketjs_settings.png) | ![PocketJS demo menu](docs/images/pocketjs_demo_menu.png) |
 
+**Visual-novel screens in PocketJS** (`samples/pocket_adv/`, 1280x720)
+
+| | |
+|---|---|
+| ![Message window and choices](docs/images/pocketjs_adv_choice.png) | ![Save screen](docs/images/pocketjs_adv_save.png) |
+
 **Effects** (Demo 12: pixi.ui FancyButton + tweedle.js, ripple / toast / bounce / scene fade)
 
 ![Fancy UI showcase](docs/images/fancy_ui.png)
@@ -223,6 +229,15 @@ Launched with `-data samples/<name>`:
 | `KZGPU_DIR` / `KZPOCKET_DIR` / `GLYPHWARE_DIR` | `../<name>` | local checkouts; fetched from GitHub when missing |
 | `POCKETJS_DIR` | `pocketjs` next to kzpocket | PocketJS source for building the SDK; fetched from GitHub when missing |
 
+For embedding jsengine in a parent CMake project (platforms where the parent supplies SDL or `main`):
+
+| Option | Default | |
+|---|---|---|
+| `JSENGINE_PLATFORM_OVERRIDE` | `OFF` | skip the default platform setup (fetching SDL, copying DLLs, …); also turns on the next two |
+| `JSENGINE_SDL_PROVIDED` | same as above | the parent provides the SDL3 / SDL3_image targets |
+| `JSENGINE_SKIP_DEFAULT_MAIN` | same as above | leave out `src/main.cpp` |
+| `JSENGINE_SRC_PLATFORM` / `JSENGINE_DEFINES_PLATFORM` | empty | extra sources / compile definitions |
+
 Presets: `x64-windows`, `x64-linux`, `x64-macos`, `arm64-macos`, `arm64-android`, `x64-android` (`make` picks one per OS;
 override with `PRESET=<name>`).
 
@@ -239,7 +254,7 @@ override with `PRESET=<name>`).
 | glyphware | `../glyphware` or FetchContent | Font engine for all text (Canvas2D and PocketUI) |
 | FreeType / HarfBuzz | vcpkg | Rasterizing / shaping (used by glyphware) |
 | kzpocket | `../kzpocket` or FetchContent | PocketJS embedding |
-| PocketJS C SDK | built by CMake from `../pocketjs` or GitHub | PocketJS runtime |
+| PocketJS C SDK | prepared by kzpocket (built from source or downloaded) | PocketJS runtime |
 | miniaudio 0.11 | Local (`src/audio/`) | Audio engine (WAV, MP3, FLAC, OGG Vorbis / Opus) |
 | libvorbis / libopus / libvpx | vcpkg | Audio / video decoding |
 | movie-player | FetchContent (`wamsoft/movie-player`) | WebM playback |
@@ -255,7 +270,7 @@ make package VERSION=1.0.0
 `tools/package_win.ps1` is the single source of truth for the release layout: `jsengine.exe`, SDL DLLs,
 `README.md`, `manual*.js`, `docs/pocketjs_guide.md`, `data/` (without the large `data/title.webm`), git-tracked
 `samples/` and launcher batch files. Pushing a `v*` tag runs `.github/workflows/release-win.yml`, which builds
-(including the PocketJS SDK) on `windows-latest`, packages with the same script and publishes a GitHub Release.
+(with the prebuilt PocketJS SDK) on `windows-latest`, packages with the same script and publishes a GitHub Release.
 
 The version lives in the root **`VERSION`** file (`CMakeLists.txt` reads it). `make bump VERSION=x.y.z` rewrites
 `VERSION` and `vcpkg.json`; then commit, `git tag vX.Y.Z`, `git push --tags`. The workflow rejects a tag that

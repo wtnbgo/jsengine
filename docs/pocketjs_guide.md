@@ -77,7 +77,8 @@ export default defineHostConfig({
 - `viewport` はホスト契約にある大きさでないと通らない (`pocket/host` なら 640x360、 `pocket/host_hd` なら 1280x720)。
   1280x720 で作る例は `samples/pocket_adv/ui/pocket.host.config.ts`
 - `features` は使う機能の宣言。 コンパイル時に固定され、 `hasFeature("…")` (`@pocketjs/framework/platform`) が定数になる。
-  jsengine のホストに無い機能 (`input.pointer`、 `input.touch`、 `input.scroll` など) は使えない。
+  使えるのはホスト契約 (`pocket.host.json`) の capabilities にあるものだけ。 マウス・タッチを受けるなら `input.pointer`、
+  ホイールは `input.scroll` を入れる (指も `input.pointer` で届く。 `input.touch` は無い)。
 - アニメーションの keyframes を使うときは `app.theme` も書く (7 章)。
 
 ## 3. 最小の画面
@@ -309,8 +310,7 @@ onFrame((buttons) => { if (buttons & BTN.UP) scrollUp(); });    // 毎フレー�
 
 本家の HIG は「決定 = ○、 戻る = ×、 戻るは自分の画面の 1 段上へ (根では何もしない)」を基本にしている。
 `useActions` (`@pocketjs/framework/actions`) で意図 (confirm / back / action / option …) を宣言して操作説明の文字列
-(`legend()`) を作る仕組みもある。 ただし action (△) / option (□) / L / R は jsengine の `PocketUI` に定数が無い
-(値自体は本家の `BTN` と同じなので数値で `ui.buttons` に入れれば届くはずだが未確認)。
+(`legend()`) を作る仕組みもある (jsengine では未確認。 △・□・L・R のボタン自体は `PocketUI` の定数で渡せる)。
 
 ## 7. 状態とアニメーション
 
@@ -497,7 +497,8 @@ captureScreen("shot.png")             // 画面を保存して見る
 - class は **完全なリテラル** で書く。 1 語でも未対応の語が混ざると全体がただの文字列になり、 スタイルが付かない
   (`class` 属性ならビルド時の警告で分かる)
 - `rounded-full` は同じリテラルに `w-N h-N` が要る。 `w-full` との組み合わせは不可
-- `hover:` は使えない (jsengine のホストは `input.pointer` を持たない)
+- `hover:` は `features` に `"input.pointer"` を入れたときだけ使える (無いとビルドエラー)。 優先順は 基本 → `hover:` →
+  `focus:` → `active:`。 タッチには「乗せる」が無いので、 `hover:` でしか分からない情報は作らない
 - `Gallery` は幅 480 決め打ち (5 章)
 - `setTimeout` ではなく `after()` / `onFrame`
 - 押されたままのボタンで開いた画面が、 同じボタンをもう一度押されたと受け取ることがある。

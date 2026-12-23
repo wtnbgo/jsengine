@@ -127,6 +127,13 @@ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, img.width, img.height, 0,
 // Blob / ArrayBuffer 対応の Promise を返すラッパーに置き換わる。
 // 同期的に使う場合は awaitPromise(createImageBitmap(...)) でアンラップする。
 
+// --- メモリ上の画像をデコードする (jsengine 拡張) ---
+// 引数は PNG / JPG / BMP のファイルの中身 (ArrayBuffer。TypedArray は不可)。失敗すると、同期版は throw、
+// Async 版は reject (引数が不正なときはその場で throw)
+var raw = decodeImageBuffer(fs.readBinary("image.png"));   // => { width, height, data } (data は RGBA の ArrayBuffer)
+decodeImageBufferAsync(fs.readBinary("image.png")).then(function (raw) { /* 同じ形 */ });
+//   Async 版はワーカースレッドでデコードする。多数の画像は Promise.all でまとめると速い
+
 // ************************************************************
 // Web Audio API（miniaudio + SDL3 ベース）
 // ************************************************************
@@ -174,6 +181,7 @@ audioBuf.sampleRate;                   // サンプルレート (Hz)
 audioBuf.length;                       // チャンネルあたりのサンプル数
 audioBuf.duration;                     // 秒
 audioBuf.numberOfChannels;             // チャンネル数
+//   注: audioBuf.getChannelData(ch) は未実装で、常に長さ 0 の Float32Array を返す (波形は読めない。再生専用)
 
 // --- AudioBufferSourceNode (標準: 引数なし + .buffer 代入) ---
 var bgm = audioCtx.createBufferSource();
@@ -343,7 +351,12 @@ localStorage.length;                            // => 保存されているキ�
 // ************************************************************
 // File System Access API（同期版・ブラウザ互換構造）
 // ************************************************************
-// SDL3 のファイル関数を使用。パスは実行ディレクトリからの相対/絶対パス。
+// SDL3 のファイル関数を使用。パスは fs.basePath (-data で渡したフォルダ、既定は data/) からの相対か、絶対パス。
+
+// --- 基準になるフォルダ (読み取り用。どれも絶対パスで末尾に区切りつき) ---
+fs.basePath;   // 相対パスの基準
+fs.prefPath;   // ユーザーごとの保存先 (localStorage.json もここ。Windows なら %APPDATA%/jsengine/jsengine/)
+fs.tempPath;   // 一時ファイル用。組み込む側が渡したときだけ入る (通常の実行では空文字列)
 
 // --- ショートカット関数 ---
 fs.readText("path/to/file.txt");                        // => string（ファイル全体を読み込み）
@@ -677,6 +690,11 @@ ui.close();                            // すぐ手放す (しなくても GC �
 //   render: app.draw();     // 画面いっぱい (縦横比を保って中央) に描く
 //   app.send({ ... });      // {"type":"state","value":...} で UI へ
 //   app.active = false;     // 入力を渡さない (上にメニューを重ねている間など)
+//   app.draw(x, y, scale);  // 場所と倍率を自分で決めて描く (マウスの座標もこれに合わせて換算される)
+//   app.fit();              // 引数なしの draw() が使う配置 { x, y, scale } を計算する
+//   app.close();            // 手放す
+//   PocketApp.available;    // このビルドで PocketUI が使えるか (使えないときに new すると throw)
+//   PocketApp.releaseAll(); // 押しっぱなしのキー・マウスを離したことにする (画面を切り替えた直後など)
 //   入力の割り当て: 矢印・WASD = 十字、 Enter・Space = ○、 Esc・Backspace = ×、 Q・PageUp = L、 E・PageDown = R、
 //                   Z = □、 X = △、 F1 = START、 F2 = SELECT / パッド: A = ○、 B = ×、 X = □、 Y = △、 LB・RB = L・R
 //   タッチ: 最初の 1 本の指をマウスの左ボタンと同じに渡す (離したらポインタは画面の外へ)
@@ -684,6 +702,7 @@ ui.close();                            // すぐ手放す (しなくても GC �
 // デモ一覧のメニュー data/utils/pocket_menu.js (globalThis.PocketMenu、 UI は pocket/ui/demo_menu):
 //   PocketMenu.init({ title, items: [{ id, key, label, desc }], current: () => id, onSelect: (id) => ... });
 //   update の最後に PocketMenu.update()、 render の最後に PocketMenu.render()。 Tab で開閉 (isOpen() の間は自前のキー処理を止める)
+//   PocketMenu.open() / close() / toggle() / select(id)、 PocketMenu.available (このビルドで使えるか)
 // 凝った例: samples/pocket_showcase (タブ・円弧ゲージ・スライダー・スイッチ・ダイアログ・トースト)
 //          samples/pocket_adv (1280x720 の ADV 画面一式: タイトル・本文ウィンドウ・選択肢・履歴・セーブ/ロード・設定・確認ダイアログ。
 //          UI は transparent で、 下に main.js が場面を描く)
@@ -849,6 +868,8 @@ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
 // Input.bind("jump", ["Space", "Gamepad:A"]);
 // Input.bind("left",  ["ArrowLeft",  "KeyA", "Gamepad:DpadLeft",  "Gamepad:LeftStickLeft"]);
 // Input.bind("right", ["ArrowRight", "KeyD", "Gamepad:DpadRight", "Gamepad:LeftStickRight"]);
+// Input.addBinding("jump", "KeyZ");        // 今の割り当てに 1 つ足す (bind は置き換え)
+// Input.unbind("jump");                    // 割り当てを消す
 // Input.update();                          // 毎フレーム呼ぶ
 // Input.isPressed("jump");
 // Input.isJustPressed("jump");
