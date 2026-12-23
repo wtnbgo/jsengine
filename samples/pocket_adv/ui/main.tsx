@@ -5,19 +5,22 @@
 // 物語の進行・セーブの中身・設定の保存はホストが持ち、 state で丸ごと届く (state.ts の HostState)。
 //
 //   ファイル: state.ts   ホストとの取り決め・画面スタック・ヘルプ・確認ダイアログ
+//             nav.ts     十字キー・ホバー・つまみの共通の動き
 //             parts.tsx  ボタン・見出し・ヘルプ帯・設定の行
 //             title.tsx / game.tsx / backlog.tsx / file.tsx / config.tsx  各画面
 //
-// 操作: ○ (Enter・Space・クリック) 決定 / 本文送り、 × (Esc・Backspace) 戻る、 十字・矢印で選ぶ、
+// どの操作もパッド・キーボード・マウス・タッチのどれでもできるようにする。
+// 操作: ○ (Enter・Space・クリック・タップ) 決定 / 本文送り、 × (Esc・Backspace・右クリック) 戻る、 十字・矢印で選ぶ、
 //       L・R (Q・E) でページ、 本編では □ (Z) 履歴・△ (X) 設定・ホイール上で履歴
 import { Match, Show, Switch } from "solid-js";
 import { mount } from "@pocketjs/framework/solid";
 import { Text, View, ActionHandler, Modal, type NodeMirror } from "@pocketjs/framework/solid/components";
-import { BTN, focusNode, getFocused, pointer, hitFocusable } from "@pocketjs/framework/input";
+import { BTN, focusNode, getFocused } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/lifecycle";
 import { animate } from "@pocketjs/framework/animation";
 import { after } from "@pocketjs/framework/clock";
 import { Button } from "./parts";
+import { setupFocusNav, setupHover } from "./nav";
 import { Title } from "./title";
 import { Game } from "./game";
 import { Backlog } from "./backlog";
@@ -25,7 +28,7 @@ import { FileScreen } from "./file";
 import { Config } from "./config";
 import {
   connectHost, setEventHandler, send, top, back, ask, resetTo, setFocused,
-  confirm, closeConfirm, toastText, setToastText, setToastFn, toast, focusFirst,
+  confirm, closeConfirm, toastText, setToastText, setToastFn, toast, focusFirst, host,
 } from "./state";
 
 // 画面が切り替わったとき、 中身を少し下からフェードインさせる。
@@ -68,22 +71,15 @@ function App() {
 
   focusFirst();
 
-  // フォーカス (ヘルプ帯が読む) と、 マウスを載せたものへのフォーカス移動 (ホバー = フォーカス)。
-  // 本編では押せるものの上から外れたらフォーカスを外す (外れていれば ○ が本文送りになる)
-  let lastPx = NaN, lastPy = NaN;
-  onFrame(() => {
-    const p = pointer();
-    if (p && (p.x !== lastPx || p.y !== lastPy) && confirm() === null) {
-      lastPx = p.x; lastPy = p.y;
-      const f = hitFocusable(p.x, p.y);
-      if (f && f !== getFocused()) focusNode(f);
-      else if (!f && top() === "game" && getFocused() !== null) focusNode(null);
-    }
-    setFocused(getFocused());
-  });
+  // 十字キーの移動 (確認ダイアログの中は本家の Modal に任せる) と、 ホバー。
+  // 本編では押せるものの上から外れたらフォーカスを外す (外れていれば ○ が本文送りになる)。 選択肢が出ている間は残す
+  let rootNode: NodeMirror | undefined;
+  setupFocusNav(() => rootNode, () => confirm() !== null);
+  setupHover(() => { if (confirm() === null && top() === "game" && !host().choices && getFocused() !== null) focusNode(null); });
+  onFrame(() => setFocused(getFocused()));   // ヘルプ帯が読む
 
   return (
-    <View class="w-full h-full">
+    <View ref={(n: NodeMirror) => (rootNode = n)} class="w-full h-full">
       <Switch>
         <Match when={top() === "title"}><Enter><Title /></Enter></Match>
         <Match when={top() === "game"}><Enter><Game /></Enter></Match>

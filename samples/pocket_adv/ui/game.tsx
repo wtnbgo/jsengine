@@ -1,16 +1,16 @@
 // 本編: 本文ウィンドウ (名前・字送り・クリック待ち) + 下のクイックメニュー + 選択肢
 //
 // この画面は地を塗らない。 下には jsengine が描いた場面 (背景) が見える (PocketUI の transparent)。
-// 本文を読んでいる間はフォーカスを置かない: ○ / クリック / Enter で本文を送る。 十字キーを押すと
+// 本文を読んでいる間はフォーカスを置かない: ○ / クリック / タップ / Enter で本文を送る。 十字キーを押すと
 // クイックメニューに入り、 × で本文に戻る。 マウスはクイックメニューに載せるとそこにフォーカスが移る
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { Text, View, ActionHandler, FocusGrid, type NodeMirror } from "@pocketjs/framework/solid/components";
+import { Text, View, ActionHandler, type NodeMirror } from "@pocketjs/framework/solid/components";
 import { BTN, focusNode, getFocused, hitFocusable, pressNode, onScroll } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/lifecycle";
 import { createGesture } from "@pocketjs/framework/gesture";
 import { after } from "@pocketjs/framework/clock";
 import { Button } from "./parts";
-import { host, send, settings, se, push, openFile, ask, resetTo, top, helpOf, focused } from "./state";
+import { host, send, settings, se, push, openFile, ask, resetTo, top, helpOf, focused, first } from "./state";
 
 // 字送りの位置は画面の外に持つ (履歴や設定から戻ったとき、 同じ行を頭から出し直さないように)
 const [shown, setShown] = createSignal(0);     // 出した文字数
@@ -28,10 +28,15 @@ export function Game() {
 
   // 本文を送る: 出しかけなら全部出す、 出しきっていれば次の行をホストに頼む
   function advance() {
-    if (hidden()) { setHidden(false); return; }
+    if (hidden()) { show(); return; }
     if (!done()) { setShown(chars().length); return; }
     if (choices()) return;
     send({ type: "advance" });
+  }
+  // 消したウィンドウを出す。 選択肢の途中だったなら、 そこへフォーカスを戻す
+  function show() {
+    setHidden(false);
+    if (choices()) after(0, focusChoice);
   }
   const stopModes = () => { setAuto(false); setSkip(false); };
 
@@ -68,8 +73,9 @@ export function Game() {
 
   // 選択肢が出たら最初のものへフォーカス、 消えたら本文へ戻す
   let firstChoice: NodeMirror | undefined;
+  function focusChoice() { if (firstChoice) focusNode(firstChoice); }
   createEffect(() => {
-    if (choices()) after(0, () => { if (firstChoice) focusNode(firstChoice); });
+    if (choices()) after(0, focusChoice);
     else focusNode(null);
   });
 
@@ -104,24 +110,22 @@ export function Game() {
   return (
     <View class="w-full h-full">
       {/* 選択肢 */}
-      <Show when={choices()}>
+      <Show when={choices() && !hidden()}>
         <View class="absolute left-0 right-0 top-[110] flex-col items-center">
-          <FocusGrid columns={1}>
-            <View class="flex-col gap-4">
-              <For each={choices() ?? []}>
-                {(c, i) => (
-                  <View
-                    ref={(n: NodeMirror) => { if (i() === 0) firstChoice = n; }}
-                    focusable
-                    onPress={() => { se("ok"); send({ type: "choose", index: i() }); }}
-                    class="w-[680] h-[62] items-center justify-center rounded-lg border-2 border-[#5c566a] bg-[#14121ae8] transition duration-150 focus:bg-[#a8832c] focus:border-[#f5e2b0] focus:scale-105"
-                  >
-                    <Text class="text-2xl text-[#e8e4dc]">{c}</Text>
-                  </View>
-                )}
-              </For>
-            </View>
-          </FocusGrid>
+          <View class="flex-col gap-4">
+            <For each={choices() ?? []}>
+              {(c, i) => (
+                <View
+                  ref={(n: NodeMirror) => { if (i() === 0) { firstChoice = n; first(n); } }}
+                  focusable
+                  onPress={() => { se("ok"); send({ type: "choose", index: i() }); }}
+                  class="w-[680] h-[62] items-center justify-center rounded-lg border-2 border-[#5c566a] bg-[#14121ae8] transition duration-150 focus:bg-[#a8832c] focus:border-[#f5e2b0] focus:scale-105"
+                >
+                  <Text class="text-2xl text-[#e8e4dc]">{c}</Text>
+                </View>
+              )}
+            </For>
+          </View>
         </View>
       </Show>
 
@@ -152,11 +156,11 @@ export function Game() {
 
         {/* クイックメニュー */}
         <View class="absolute left-[60] right-[60] top-[664] h-[44] flex-row items-center justify-between">
-          <Text class="text-sm text-[#c8c4bc]">{inQm() ? helpOf(focused()) : "○・クリック: 次へ   ホイール上: 履歴"}</Text>
+          <Text class="text-sm text-[#c8c4bc]">{inQm() ? helpOf(focused()) : "○・クリック・タップ: 次へ"}</Text>
           <View class="flex-row gap-2">
             <For each={QM}>
               {(q) => (
-                <Button ref={qm} label={q.label} help={q.help} size="sm" w={76} h={36} on={q.on} onPress={() => { if (q.id !== "qload" && q.id !== "title") se("ok"); q.press(); }} />
+                <Button ref={qm} label={q.label} help={q.help} size="sm" w={76} h={44} on={q.on} onPress={() => { if (q.id !== "qload" && q.id !== "title") se("ok"); q.press(); }} />
               )}
             </For>
           </View>
@@ -168,9 +172,9 @@ export function Game() {
         button={BTN.CROSS}
         active={() => ready() && top() === "game"}
         onPress={() => {
-          if (choices()) return;
-          if (getFocused() !== null) { focusNode(null); return; }
-          if (hidden()) setHidden(false);
+          if (hidden()) { show(); return; }
+          if (choices()) { focusChoice(); return; }   // クイックメニューから選択肢へ戻る
+          if (getFocused() !== null) focusNode(null);
           else { setHidden(true); se("move"); }
         }}
       />

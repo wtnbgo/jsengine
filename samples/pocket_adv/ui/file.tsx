@@ -4,7 +4,7 @@
 // 枠の中身 (日時・場面・本文の頭) はホストが持ち、 state の slots で届く。 埋まった枠へのセーブと
 // ロードは確認してから送る
 import { createSignal, For, Show } from "solid-js";
-import { Text, View, FocusGrid, ActionHandler, type NodeMirror } from "@pocketjs/framework/solid/components";
+import { Text, View, ActionHandler, type NodeMirror } from "@pocketjs/framework/solid/components";
 import { BTN } from "@pocketjs/framework/input";
 import { Header, HelpBand, Button } from "./parts";
 import { host, send, se, back, first, fileMode, setFileMode, inGame, ask, resetTo, setHelp, type Slot } from "./state";
@@ -75,19 +75,17 @@ export function FileScreen() {
         <Text class="text-sm text-[#98949f]">L / R でページ</Text>
         <For each={[0, 1, 2]}>
           {(p) => (
-            <Button label={`${p + 1}`} help={`${p + 1} ページ目 (No.${p * PER_PAGE + 1}〜${p * PER_PAGE + PER_PAGE})`} w={56} h={34} size="sm" on={() => page() === p} onPress={() => { setPage(p); se("move"); }} />
+            <Button label={`${p + 1}`} help={`${p + 1} ページ目 (No.${p * PER_PAGE + 1}〜${p * PER_PAGE + PER_PAGE})`} w={64} h={40} size="sm" on={() => page() === p} onPress={() => { setPage(p); se("move"); }} />
           )}
         </For>
       </View>
 
       <View class="absolute left-0 right-0 top-[148] flex-row justify-center">
-        <FocusGrid columns={3}>
-          <View class="w-[1124] flex-row flex-wrap gap-[22]">
-            <For each={[0, 1, 2, 3, 4, 5]}>
-              {(i) => <SlotCard ref={(n) => { if (i === 0) first(n); }} index={page() * PER_PAGE + i} slot={slots()[page() * PER_PAGE + i] ?? null} />}
-            </For>
-          </View>
-        </FocusGrid>
+        <View class="w-[1124] flex-row flex-wrap gap-[22]">
+          <For each={[0, 1, 2, 3, 4, 5]}>
+            {(i) => <SlotCard ref={(n) => { if (i === 0) first(n); }} index={page() * PER_PAGE + i} slot={slots()[page() * PER_PAGE + i] ?? null} />}
+          </For>
+        </View>
       </View>
 
       <ActionHandler button={BTN.LTRIGGER} onPress={() => turn(-1)} />

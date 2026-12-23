@@ -205,7 +205,7 @@ Launched with `-data samples/<name>`:
   with typewriter text / auto / skip and a quick menu, choices, backlog, save / load (18 slots, overwrite and load
   confirmations), settings (text / sound / system pages with a live preview), confirmation dialogs and toasts. The UI
   only shows and reports; `main.js` plays a small script, draws the scene under the transparent UI and keeps slots and
-  settings in `localStorage`.
+  settings in `localStorage`. Every action works with a gamepad, keyboard, mouse or touch.
 
 ## Build details
 

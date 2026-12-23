@@ -306,7 +306,7 @@ if (!PocketApp.available) {
     console.log(message);
 } else {
     Canvas2D.loadFont(DATA + "fonts/NotoSansJP-Regular.otf");
-    app = new PocketApp("adv.pkb", { fonts: ["Noto Sans JP"], transparent: true, onMessage });
+    app = new PocketApp("adv.pkb", { fonts: ["Noto Sans JP"], transparent: true, rightButton: "BUTTON_CROSS", onMessage });
     sendState();
 }
 

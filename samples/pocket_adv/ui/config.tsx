@@ -3,7 +3,7 @@
 // 値はホストが持つ (localStorage に残す)。 UI は変えた値を { type: "setting", key, value } で送り、
 // 返ってきた state の settings を表示する。 テキストのページには今の速さ・濃さで字を送る見本を出す
 import { createSignal, For, Match, Show, Switch } from "solid-js";
-import { Text, View, FocusGrid, ActionHandler, type NodeMirror } from "@pocketjs/framework/solid/components";
+import { Text, View, ActionHandler, type NodeMirror } from "@pocketjs/framework/solid/components";
 import { BTN, focusNode } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/lifecycle";
 import { animate } from "@pocketjs/framework/animation";
@@ -54,14 +54,12 @@ function Preview() {
 function TextPage() {
   return (
     <View class="flex-col gap-3">
-      <FocusGrid columns={1}>
-        <View class="flex-col gap-3">
-          <SliderRow first={(n) => { firstOfTab[0] = n; first(n); }} label="文字の速さ" help="本文が 1 文字ずつ出る速さです (100 で一度に出します)。" value={num("textSpeed")} set={(v) => setSetting("textSpeed", v)} />
-          <SliderRow label="オートの待ち" help="オートで次へ進むまでの待ち時間です。" value={num("autoWait")} set={(v) => setSetting("autoWait", v)} />
-          <SliderRow label="ウィンドウの濃さ" help="本文ウィンドウの地の濃さです。" value={num("winAlpha")} set={(v) => setSetting("winAlpha", v)} />
-          <ToggleRow label="未読もスキップ" help="まだ読んでいない本文もスキップで飛ばします。" value={bool("skipUnread")} set={(v) => setSetting("skipUnread", v)} />
-        </View>
-      </FocusGrid>
+      <View class="flex-col gap-3">
+        <SliderRow first={(n) => { firstOfTab[0] = n; first(n); }} label="文字の速さ" help="本文が 1 文字ずつ出る速さです (100 で一度に出します)。" value={num("textSpeed")} set={(v) => setSetting("textSpeed", v)} />
+        <SliderRow label="オートの待ち" help="オートで次へ進むまでの待ち時間です。" value={num("autoWait")} set={(v) => setSetting("autoWait", v)} />
+        <SliderRow label="ウィンドウの濃さ" help="本文ウィンドウの地の濃さです。" value={num("winAlpha")} set={(v) => setSetting("winAlpha", v)} />
+        <ToggleRow label="未読もスキップ" help="まだ読んでいない本文もスキップで飛ばします。" value={bool("skipUnread")} set={(v) => setSetting("skipUnread", v)} />
+      </View>
       <Preview />
     </View>
   );
@@ -69,15 +67,13 @@ function TextPage() {
 
 function SoundPage() {
   return (
-    <FocusGrid columns={1}>
-      <View class="flex-col gap-3">
-        <SliderRow first={(n) => { firstOfTab[1] = n; first(n); }} label="全体の音量" help="すべての音の大きさです。" value={num("master")} set={(v) => setSetting("master", v)} />
-        <SliderRow label="BGM" help="音楽の大きさです。" value={num("bgm")} set={(v) => setSetting("bgm", v)} />
-        <SliderRow label="効果音" help="効果音の大きさです (変えると鳴らして聞かせます)。" value={num("se")} set={(v) => setSetting("se", v)} />
-        <SliderRow label="ボイス" help="声の大きさです。" value={num("voice")} set={(v) => setSetting("voice", v)} />
-        <ToggleRow label="消音" help="すべての音を止めます。" value={bool("mute")} set={(v) => setSetting("mute", v)} />
-      </View>
-    </FocusGrid>
+    <View class="flex-col gap-3">
+      <SliderRow first={(n) => { firstOfTab[1] = n; first(n); }} label="全体の音量" help="すべての音の大きさです。" value={num("master")} set={(v) => setSetting("master", v)} />
+      <SliderRow label="BGM" help="音楽の大きさです。" value={num("bgm")} set={(v) => setSetting("bgm", v)} />
+      <SliderRow label="効果音" help="効果音の大きさです (変えると鳴らして聞かせます)。" value={num("se")} set={(v) => setSetting("se", v)} />
+      <SliderRow label="ボイス" help="声の大きさです。" value={num("voice")} set={(v) => setSetting("voice", v)} />
+      <ToggleRow label="消音" help="すべての音を止めます。" value={bool("mute")} set={(v) => setSetting("mute", v)} />
+    </View>
   );
 }
 
@@ -87,18 +83,16 @@ function resetAll() {
 
 function SystemPage() {
   return (
-    <FocusGrid columns={1}>
-      <View class="flex-col gap-3">
-        <ChoiceRow first={(n) => { firstOfTab[2] = n; first(n); }} label="画面モード" help="ウィンドウか全画面かを選びます。" options={["ウィンドウ", "全画面"]} value={num("screenMode")} set={(v) => setSetting("screenMode", v)} />
-        <View class="flex-row gap-4 mt-4">
-          <Button label="初期値に戻す" help="すべての設定を最初の値に戻します。" w={220} h={48} onPress={() => ask({ title: "初期値に戻す", body: "すべての設定を最初の値に戻しますか?", onYes: resetAll })} />
-          <Show when={inGame()}>
-            <Button label="タイトルへ戻る" help="タイトル画面に戻ります。" w={220} h={48} onPress={() => ask({ title: "タイトルへ戻る", body: "タイトル画面に戻りますか?\nセーブしていない進み具合は失われます。", onYes: () => { send({ type: "title" }); resetTo("title"); } })} />
-          </Show>
-          <Button label="ゲーム終了" help="ゲームを終了します。" w={220} h={48} onPress={() => ask({ title: "終了の確認", body: "ゲームを終了しますか?", onYes: () => send({ type: "quit" }) })} />
-        </View>
+    <View class="flex-col gap-3">
+      <ChoiceRow first={(n) => { firstOfTab[2] = n; first(n); }} label="画面モード" help="ウィンドウか全画面かを選びます。" options={["ウィンドウ", "全画面"]} value={num("screenMode")} set={(v) => setSetting("screenMode", v)} />
+      <View class="flex-row gap-4 mt-4">
+        <Button label="初期値に戻す" help="すべての設定を最初の値に戻します。" w={220} h={48} onPress={() => ask({ title: "初期値に戻す", body: "すべての設定を最初の値に戻しますか?", onYes: resetAll })} />
+        <Show when={inGame()}>
+          <Button label="タイトルへ戻る" help="タイトル画面に戻ります。" w={220} h={48} onPress={() => ask({ title: "タイトルへ戻る", body: "タイトル画面に戻りますか?\nセーブしていない進み具合は失われます。", onYes: () => { send({ type: "title" }); resetTo("title"); } })} />
+        </Show>
+        <Button label="ゲーム終了" help="ゲームを終了します。" w={220} h={48} onPress={() => ask({ title: "終了の確認", body: "ゲームを終了しますか?", onYes: () => send({ type: "quit" }) })} />
       </View>
-    </FocusGrid>
+    </View>
   );
 }
 
@@ -113,7 +107,7 @@ export function Config() {
     if (underline) animate(underline, "translateX", n * TAB_W, { dur: 220, easing: "out-back" });
     after(0, () => { const f = firstOfTab[n]; if (f) focusNode(f); });
   };
-  // 見出しはフォーカスに入れない (十字キーは行の間だけを動く) ので、 クリックはジェスチャーで受ける
+  // 見出しはフォーカスに入れない (パッドは L / R で切り替える) ので、 クリックはジェスチャーで受ける
   TABS.forEach((_, i) => createGesture({ region: { node: () => tabNodes[i] }, onTap: () => switchTab(i) }));
 
   return (
@@ -125,7 +119,7 @@ export function Config() {
         <View class="flex-row">
           <For each={TABS}>
             {(name, i) => (
-              <View ref={(n: NodeMirror) => (tabNodes[i()] = n)} class="w-[180] h-[44] items-center justify-center">
+              <View ref={(n: NodeMirror) => (tabNodes[i()] = n)} class="w-[180] h-[48] items-center justify-center">
                 <Text class={tab() === i() ? "text-xl text-[#e8c46c] font-bold" : "text-xl text-[#6c6878]"}>{name}</Text>
               </View>
             )}

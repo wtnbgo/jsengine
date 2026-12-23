@@ -624,12 +624,14 @@ ui.close();                            // すぐ手放す (しなくても GC �
 //
 // 定型をまとめた部品 data/utils/pocket_app.js (loadScript で globalThis.PocketApp):
 //   var app = new PocketApp("pocket/showcase.pkb", { transparent: false, onMessage: function (msg) { ... } });
-//   update: app.update();   // キー・マウス・ゲームパッドを渡して 1 フレーム進め、 届いた行を onMessage へ
+//   update: app.update();   // キー・マウス・タッチ・ゲームパッドを渡して 1 フレーム進め、 届いた行を onMessage へ
 //   render: app.draw();     // 画面いっぱい (縦横比を保って中央) に描く
 //   app.send({ ... });      // {"type":"state","value":...} で UI へ
 //   app.active = false;     // 入力を渡さない (上にメニューを重ねている間など)
 //   入力の割り当て: 矢印・WASD = 十字、 Enter・Space = ○、 Esc・Backspace = ×、 Q・PageUp = L、 E・PageDown = R、
 //                   Z = □、 X = △、 F1 = START、 F2 = SELECT / パッド: A = ○、 B = ×、 X = □、 Y = △、 LB・RB = L・R
+//   タッチ: 最初の 1 本の指をマウスの左ボタンと同じに渡す (離したらポインタは画面の外へ)
+//   右クリック: { rightButton: "BUTTON_CROSS" } を渡すと、 そのボタンを押したことにする
 // デモ一覧のメニュー data/utils/pocket_menu.js (globalThis.PocketMenu、 UI は pocket/ui/demo_menu):
 //   PocketMenu.init({ title, items: [{ id, key, label, desc }], current: () => id, onSelect: (id) => ... });
 //   update の最後に PocketMenu.update()、 render の最後に PocketMenu.render()。 Tab で開閉 (isOpen() の間は自前のキー処理を止める)

@@ -238,7 +238,7 @@ globalThis.render = function () {
 jsengine 側は毎フレーム `ui.buttons` と `ui.setPointer(x, y, down)` で入力を渡す。 `PocketUI` が定数で出しているのは
 `BUTTON_UP / DOWN / LEFT / RIGHT / CIRCLE (決定) / CROSS (取消) / START / SELECT` と
 `BUTTON_TRIANGLE / SQUARE / L / R` (値は本家の BTN と同じ。 UI 側では `BTN.TRIANGLE` `BTN.SQUARE` `BTN.LTRIGGER` `BTN.RTRIGGER`)。
-`data/utils/pocket_app.js` の `PocketApp` を使うと、 キーボード・パッド・マウスからこの割り当てまでを済ませてくれる
+`data/utils/pocket_app.js` の `PocketApp` を使うと、 キーボード・パッド・マウス・タッチからこの割り当てまでを済ませてくれる
 (Q・E / LB・RB = L・R、 Z = □、 X = △ など。 manual の PocketUI 節)。
 UI 側では同じものを `BTN` (`@pocketjs/framework/input`) で受ける。
 
@@ -273,6 +273,23 @@ jsengine は `ui.setPointer(x, y, down)` でマウスの位置と左ボタンを
   `<Show when={開いている}>` で囲んで、 開いている間だけ置く
 - 画面いっぱいの `absolute inset-0` の View (背景や重ね用) も、 その上の何も無いところのクリックを取る。
   色を塗っていない重ね用の箱は置かない
+
+### パッド・マウス・タッチのどれでも操作できる画面
+
+本家のままだと足りないところと、 `samples/pocket_adv/ui/nav.ts` / `parts.tsx` での埋め方 (画面に依らないので写して使える):
+
+| 足りないところ | 埋め方 |
+| --- | --- |
+| `FocusGrid` の中から十字キーで外 (見出しのボタンなど) へ出られない。 格子の外は文書順でしか動かない | `setupFocusNav(root, blocked)`: `pushFocusController(root, (dir) => ...)` で移動を引き受け、 `nodeLayout` を親まで足した画面上の位置から、 押した向きのいちばん近いものへ動かす。 画面ごとの `FocusGrid` は要らなくなる |
+| 十字キーを押しっぱなしにしても 1 回しか動かない | 同上 (0.4 秒で動き出し 0.1 秒おき) |
+| 止まっているマウスが、 パッドで動かしたフォーカスを奪う | `setupHover(leave)`: 位置が変わったときだけ動かし、 引っぱっている間は動かさない |
+| スライダーがマウス・指で動かない | `setupTrack(node, set)`: `createGesture` の `onDown` / `onMove` で、 帯の幅を 0..1 とした位置を渡す。 当たりは見た目の帯より縦に広い箱にする |
+| 3 択などの行を押すと「次へ」になる | 項目ごとに `createGesture({ region: { node }, onTap })` で、 押した項目に決める |
+
+- 左右で値を変える行は `keepHorizontal(node)` を付けると、 その行にいる間は左右でフォーカスが動かない
+- `Modal` が開いている間は `blocked` を真にして、 本家のフォーカスの閉じ込めに任せる
+- 指には「乗せるだけ」が無いので、 ホバーでしか見えない情報を作らない。 押せるものは指で押せる大きさ (1280x720 で縦 40 以上が目安) に
+- タッチは `PocketApp` が最初の 1 本の指を左ボタンとして渡す。 2 本指 (ピンチ) は届かない
 
 ボタンを直接受ける:
 

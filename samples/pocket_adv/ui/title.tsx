@@ -1,6 +1,6 @@
 // タイトル: ロゴ + 下段のメニュー 6 つ。 「つづきから」はセーブがあるときだけ押せる
 import { For } from "solid-js";
-import { Text, View, FocusGrid } from "@pocketjs/framework/solid/components";
+import { Text, View } from "@pocketjs/framework/solid/components";
 import { HelpBand, Button } from "./parts";
 import { host, send, push, openFile, ask, first, resetTo } from "./state";
 
@@ -42,28 +42,26 @@ export function Title() {
       </View>
       <View class="absolute left-[440] right-[440] top-[470] h-[1] bg-[#5c566a]" />
       <View class="absolute left-0 right-0 top-[490] flex-row justify-center">
-        <Text class="text-base text-[#98949f]">マウス・キーボード・パッドのどれでも操作できます</Text>
+        <Text class="text-base text-[#98949f]">マウス・タッチ・キーボード・パッドのどれでも操作できます</Text>
       </View>
 
       <View class="absolute left-0 right-0 top-[560] flex-row justify-center">
-        <FocusGrid columns={ITEMS.length}>
-          <View class="flex-row gap-4">
-            <For each={ITEMS}>
-              {(it, i) => (
-                <Button
-                  ref={(n) => { if (i() === 0) first(n); }}
-                  label={it.label}
-                  help={it.help}
-                  size="lg"
-                  w={170}
-                  h={60}
-                  disabled={() => (it.id === "continue" && !host().hasSave) || it.id === "extra"}
-                  onPress={() => press(it.id)}
-                />
-              )}
-            </For>
-          </View>
-        </FocusGrid>
+        <View class="flex-row gap-4">
+          <For each={ITEMS}>
+            {(it, i) => (
+              <Button
+                ref={(n) => { if (i() === 0) first(n); }}
+                label={it.label}
+                help={it.help}
+                size="lg"
+                w={170}
+                h={60}
+                disabled={() => (it.id === "continue" && !host().hasSave) || it.id === "extra"}
+                onPress={() => press(it.id)}
+              />
+            )}
+          </For>
+        </View>
       </View>
       <View class="absolute left-[40] top-[628] flex-row">
         <Text class="text-sm text-[#6c6878]">Ver 0.1.0   jsengine + PocketJS sample</Text>

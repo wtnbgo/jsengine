@@ -8,6 +8,7 @@
 //   const app = new PocketApp("pocket/showcase.pkb", {
 //       fonts: ["Noto Sans JP", "NotoEmoji-Regular"],   // 省略時は登録済みの全フォント
 //       transparent: false,                             // true で背景を塗らずに重ねる
+//       rightButton: "BUTTON_CROSS",                    // 右クリックで押したことにするボタン (省略時は何もしない)
 //       onMessage(msg) { ... },                         // UI から届いた 1 行 (JSON を解いたもの)
 //   });
 //   update(dt): app.update();     // 入力を渡して 1 フレーム進め、 UI からの行を onMessage に渡す
@@ -22,6 +23,8 @@
 //   ゲームパッド: 十字・左スティック、 A = ○、 B = ×、 X = □、 Y = △、 LB = L、 RB = R、 Start、 Back
 //   マウス: 位置と左ボタン (UI の論理座標に直して渡す)、 ホイール (ui.scroll)。 UI 側は pocket.host.config.ts の
 //           features に "input.pointer" (ホイールは "input.scroll" も) を入れておくこと
+//   タッチ: 最初の 1 本の指をマウスの左ボタンと同じに渡し、 離したらポインタを画面の外へ出す
+//           (最後に触れたものがホバーのまま残らないように)
 
 (function () {
     "use strict";
@@ -38,16 +41,48 @@
 
     // 全 PocketApp で共有する入力の状態 (リスナーは 1 回だけ登録)
     const keys = new Set();
-    const mouse = { x: 0, y: 0, down: false, dx: 0, dy: 0 };
+    // presses: 左ボタン・指が押された回数 (1 フレームの間に押して離しても取りこぼさないように数える)
+    // away: 指が離れて、 指している所が無い
+    const mouse = { x: 0, y: 0, down: false, right: false, dx: 0, dy: 0, presses: 0, away: false };
+    let finger = null;   // 追っている指 (Touch.identifier)
+    function at(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.away = false; }
+    function trackedTouch(e) { return Array.from(e.changedTouches || []).find((t) => t.identifier === finger); }
+    // SDL はタッチからマウスのイベントも作る。 どちらが先に届いても同じ結果になる (マウスを作らない機種ではこちらだけ)
+    function touchEnd(e) {
+        const t = trackedTouch(e);
+        if (!t) return;
+        at(t);
+        finger = null;
+        mouse.down = false;
+        mouse.away = true;
+    }
     let listening = false;
     function listen() {
         if (listening) return;
         listening = true;
         addEventListener("keydown", (e) => { if (KEYMAP[e.code]) keys.add(KEYMAP[e.code]); });
         addEventListener("keyup", (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP[e.code]); });
-        addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-        addEventListener("mousedown", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (e.button === 0) mouse.down = true; });
-        addEventListener("mouseup", (e) => { if (e.button === 0) mouse.down = false; });
+        addEventListener("mousemove", at);
+        addEventListener("mousedown", (e) => {
+            at(e);
+            if (e.button === 0) { mouse.down = true; mouse.presses++; }
+            if (e.button === 2) mouse.right = true;
+        });
+        addEventListener("mouseup", (e) => {
+            if (e.button === 0) mouse.down = false;
+            if (e.button === 2) mouse.right = false;
+        });
+        addEventListener("touchstart", (e) => {
+            const t = (e.changedTouches || [])[0];
+            if (finger !== null || !t) return;
+            finger = t.identifier;
+            at(t);
+            mouse.down = true;
+            mouse.presses++;
+        });
+        addEventListener("touchmove", (e) => { const t = trackedTouch(e); if (t) at(t); });
+        addEventListener("touchend", touchEnd);
+        addEventListener("touchcancel", touchEnd);
         addEventListener("wheel", (e) => { mouse.dx += e.deltaX || 0; mouse.dy += e.deltaY || 0; });
     }
 
@@ -93,7 +128,11 @@
             this.received = [];          // 届いた行 (確認用に直近 50 件)
             this.extraButtons = new Set();   // REPL などから押したことにするボタン名 ("BUTTON_DOWN" など)
             this.layout = { x: 0, y: 0, scale: 1 };
-            this._prevMouseDown = false;
+            this.rightButton = opts.rightButton || null;
+            this._presses = mouse.presses;   // ここまでの押下は渡し済み
+            this._wasDown = false;
+            this._late = false;          // 離すのを 1 フレーム待たせている
+            this._x = this._y = 0;       // 前のフレームに渡した位置
         }
 
         get width() { return this.ui.width; }
@@ -117,13 +156,26 @@
                 let mask = padMask();
                 for (const k of keys) mask |= PocketUI[k];
                 for (const k of this.extraButtons) mask |= PocketUI[k];
+                if (mouse.right && this.rightButton) mask |= PocketUI[this.rightButton];
                 this.ui.buttons = mask;
-                this.ui.setPointer((mouse.x - L.x) / L.scale, (mouse.y - L.y) / L.scale, mouse.down);
+                // 前のフレームから 1 度でも押されていれば、 もう離れていても 1 フレームは押したことにする
+                let down = mouse.down || mouse.presses !== this._presses;
+                // 離したのと同じフレームで動いていたら、 その場所まで引っぱってから離す (離す位置は UI に届かないので)
+                const late = !down && this._wasDown && !this._late && (mouse.x !== this._x || mouse.y !== this._y);
+                if (late) down = true;
+                this._late = late;
+                this._x = mouse.x; this._y = mouse.y;
+                // 指が離れたら、 離したことを同じ場所で 1 フレーム伝えてから外へ出す
+                if (mouse.away && !down && !this._wasDown) this.ui.setPointer(-1, -1, false);
+                else this.ui.setPointer((mouse.x - L.x) / L.scale, (mouse.y - L.y) / L.scale, down);
+                this._wasDown = down;
                 if (this.ui.scroll && (mouse.dx || mouse.dy)) this.ui.scroll(mouse.dx / L.scale, mouse.dy / L.scale);
             } else {
                 this.ui.buttons = 0;
                 this.ui.setPointer(-1, -1, false);
+                this._wasDown = false;
             }
+            this._presses = mouse.presses;
             mouse.dx = mouse.dy = 0;
             this.ui.tick();
             let line;
@@ -145,7 +197,7 @@
         }
 
         // 押しっぱなしのキーを離したことにする (画面を切り替えた直後に決定キーが残らないように)
-        static releaseAll() { keys.clear(); mouse.down = false; }
+        static releaseAll() { keys.clear(); mouse.down = mouse.right = false; }
 
         close() {
             if (this.ui) this.ui.close();
