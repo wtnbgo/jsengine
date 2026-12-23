@@ -31,9 +31,10 @@
 // ビルド (Windows): cmake --preset x64-windows -B build/x64-windows-gpu -DJSENGINE_RENDER=GPU
 //                   cmake --build build/x64-windows-gpu --config Release
 //   GLES 版とは別のビルドフォルダに作る (どちらか一方の系統だけが入る)。 kzgpu は ../kzgpu か GitHub から取る
-//   PocketJS の UI (PocketUI) は標準で入る。 PocketJS の C SDK は CMake が ../pocketjs (無ければ GitHub の
-//   wamsoft/pocketjs) から bun + cargo で作る。 作れないときは PocketUI 無しのビルドになる (typeof PocketUI で分かる)。
-//   作成済みの SDK を使うなら -DJSENGINE_POCKET_SDK_DIR=<sdk>、 入れないなら -DJSENGINE_USE_POCKET=OFF
+//   PocketJS の UI (PocketUI) は標準で入る。 PocketJS の C SDK は kzpocket が用意する
+//   (bun と cargo があれば作り、 無ければ作成済みを取る。 -DKZPOCKET_SDK_SOURCE=PREBUILT で必ず作成済み)。
+//   手元の SDK を使うなら -DKZPOCKET_SDK_DIR=<sdk>。 用意できないと configure が止まるので、 要らなければ
+//   -DJSENGINE_USE_POCKET=OFF (PocketUI 無しのビルド。 typeof PocketUI で分かる)
 // ビルド (Linux / macOS): プリセットを x64-linux / x64-macos / arm64-macos にして同じ手順
 //   (-B build/<preset>-gpu -DJSENGINE_RENDER=GPU)。 Linux は Vulkan、 macOS は Metal で動く。
 //

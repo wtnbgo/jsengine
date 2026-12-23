@@ -46,7 +46,7 @@ for Windows only. The Android presets exist but are not validated yet.
 ## Quick start (Windows)
 
 Prerequisites: CMake 3.22+, Ninja, Visual Studio 2022 (MSVC), [vcpkg](https://vcpkg.io/) with `VCPKG_ROOT` set.
-For PocketUI also [bun](https://bun.sh/) and [Rust](https://rustup.rs/) (cargo) — see [PocketJS](#pocketjs-ui-pocketui).
+PocketUI needs nothing extra: its SDK is downloaded or built automatically — see [PocketJS](#pocketjs-ui-pocketui).
 
 ```bash
 make prebuild                    # configure (preset auto-selected per OS)
@@ -64,7 +64,7 @@ build/x64-windows-gpu/Release/jsengine.exe -gpudriver direct3d12
 
 ## Linux / macOS
 
-Same prerequisites minus MSVC (a C++17 compiler, CMake, Ninja, vcpkg with `VCPKG_ROOT`; bun + Rust for PocketUI).
+Same prerequisites minus MSVC (a C++17 compiler, CMake, Ninja, vcpkg with `VCPKG_ROOT`).
 `make prebuild && make build && make run` works the same way (`x64-linux`, `x64-macos`, or `arm64-macos` on Apple
 silicon). For the GPU build use the preset of your OS with `-B build/<preset>-gpu -DJSENGINE_RENDER=GPU`
 (Vulkan on Linux, Metal on macOS).
@@ -181,11 +181,13 @@ const ui = new PocketUI("pocket/showcase.pkb", { fonts: ["Noto Sans JP"] });
   so it can be layered over WebGL / pixi.js. `{ texture: true }` also exposes the CPU-rasterized UI as `ui.data`
   and (GLES) `ui.texture`.
 
-PocketUI is on by default (`JSENGINE_USE_POCKET=ON`). It needs the PocketJS C SDK, which CMake builds itself
-(`cmake/pocket_sdk.cmake`) from `../pocketjs` or, if absent, from GitHub (`wamsoft/pocketjs`, branch
-`krkrz-text-provider`, which adds the text-measurement hook) using **bun** and **cargo**; the result is cached
-in the build folder (`pocket-sdk/`). Without bun / cargo the build continues without PocketUI (with a warning).
-Use `-DJSENGINE_POCKET_SDK_DIR=<sdk>` for a prebuilt SDK, or `-DJSENGINE_USE_POCKET=OFF` to leave it out.
+PocketUI is on by default (`JSENGINE_USE_POCKET=ON`). The PocketJS C SDK it needs is prepared by
+[kzpocket](https://github.com/wamsoft/kzpocket) at configure time: built from source when
+[bun](https://bun.sh/) and [Rust](https://rustup.rs/) (cargo) are installed, otherwise downloaded prebuilt
+(Windows, Linux x64, macOS). SDKs are kept in `~/.cache/kzpocket/sdk` and shared between build folders.
+`-DKZPOCKET_SDK_SOURCE=PREBUILT` (or `BUILD`) forces one way, `-DKZPOCKET_SDK_DIR=<sdk>` uses your own. If no SDK
+can be prepared, configure stops; `-DJSENGINE_USE_POCKET=OFF` leaves PocketUI out.
+Rebuilding a UI package (`.pkb`) always needs bun and a PocketJS checkout.
 
 ## Standalone samples
 
@@ -212,11 +214,14 @@ Launched with `-data samples/<name>`:
 | Option | Default | |
 |---|---|---|
 | `JSENGINE_RENDER` | `GLES` | `GLES` or `GPU` (exclusive; use separate build folders) |
-| `JSENGINE_USE_POCKET` | `ON` | PocketUI (needs bun + cargo for the SDK, or `JSENGINE_POCKET_SDK_DIR`) |
+| `JSENGINE_USE_POCKET` | `ON` | PocketUI (the SDK is prepared by kzpocket) |
+| `KZPOCKET_SDK_SOURCE` | `AUTO` | PocketJS C SDK: `AUTO`, `BUILD` (needs bun + cargo) or `PREBUILT` (download) |
+| `KZPOCKET_SDK_DIR` | | use this PocketJS C SDK |
 | `JSENGINE_USE_MOVIE_PLAYER` | `ON` | WebM playback (`MoviePlayer`, `HTMLVideoElement`) |
 | `JSENGINE_USE_REPL` | `ON` | `-repl` / `-replfile` |
 | `USE_LOCAL_THORVG` | `OFF` | build ThorVG from `../thorvg` instead of fetching `wtnbgo/thorvg` (branch `cmake`) |
-| `KZGPU_DIR` / `KZPOCKET_DIR` / `GLYPHWARE_DIR` / `POCKETJS_DIR` | `../<name>` | local checkouts; fetched from GitHub when missing |
+| `KZGPU_DIR` / `KZPOCKET_DIR` / `GLYPHWARE_DIR` | `../<name>` | local checkouts; fetched from GitHub when missing |
+| `POCKETJS_DIR` | `pocketjs` next to kzpocket | PocketJS source for building the SDK; fetched from GitHub when missing |
 
 Presets: `x64-windows`, `x64-linux`, `x64-macos`, `arm64-macos`, `arm64-android`, `x64-android` (`make` picks one per OS;
 override with `PRESET=<name>`).

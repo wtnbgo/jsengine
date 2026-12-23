@@ -31,9 +31,10 @@
 //
 // ビルド (Windows): make prebuild && make build   (preset x64-windows、 出力 build/x64-windows/Release/jsengine.exe)
 //   CMake を直接: cmake --preset x64-windows && cmake --build build/x64-windows --config Release
-//   PocketJS の UI (PocketUI) は標準で入る。 PocketJS の C SDK は CMake が ../pocketjs (無ければ GitHub の
-//   wamsoft/pocketjs) から bun + cargo で作る。 作れないときは PocketUI 無しのビルドになる (typeof PocketUI で分かる)。
-//   作成済みの SDK を使うなら -DJSENGINE_POCKET_SDK_DIR=<sdk>、 入れないなら -DJSENGINE_USE_POCKET=OFF
+//   PocketJS の UI (PocketUI) は標準で入る。 PocketJS の C SDK は kzpocket が用意する
+//   (bun と cargo があれば作り、 無ければ作成済みを取る。 -DKZPOCKET_SDK_SOURCE=PREBUILT で必ず作成済み)。
+//   手元の SDK を使うなら -DKZPOCKET_SDK_DIR=<sdk>。 用意できないと configure が止まるので、 要らなければ
+//   -DJSENGINE_USE_POCKET=OFF (PocketUI 無しのビルド。 typeof PocketUI で分かる)
 // ビルド (Linux / macOS): 同じく make prebuild && make build (preset x64-linux / x64-macos / arm64-macos)。
 //   macOS の GLES は ANGLE (Metal) で動く (vcpkg が作り、 dylib を exe の隣にコピーする)。 Linux はシステムの EGL / GLES。
 //
